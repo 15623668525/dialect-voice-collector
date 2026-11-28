@@ -1,0 +1,14 @@
+[
+  {"id":"C001","source_no":1,"faq_id":"dest-service-desk","destination":"服务台","baseline":"服务台在哪里","text":"服务台在哪里","accent":"河南话（中原官话）"},
+  {"id":"C002","source_no":2,"faq_id":"dest-service-desk","destination":"服务台","baseline":"服务台怎么走","text":"服务台怎么走","accent":"河南话（中原官话）"},
+  {"id":"C003","source_no":3,"faq_id":"dest-toilet","destination":"卫生间","baseline":"卫生间在哪","text":"卫生间在哪","accent":"河南话（中原官话）"},
+  {"id":"C004","source_no":4,"faq_id":"dest-toilet","destination":"卫生间","baseline":"洗手间怎么走","text":"洗手间怎么走","accent":"普通话"},
+  {"id":"C005","source_no":5,"faq_id":"dest-taxi","destination":"出租车","baseline":"出租车在哪边","text":"出租车在哪边","accent":"河南话（中原官话）"},
+  {"id":"C006","source_no":6,"faq_id":"dest-taxi","destination":"出租车","baseline":"怎么打车","text":"怎么打车","accent":"普通话"},
+  {"id":"C007","source_no":7,"faq_id":"dest-metro","destination":"地铁站","baseline":"地铁站怎么走","text":"地铁站怎么走","accent":"河南话（中原官话）"},
+  {"id":"C008","source_no":8,"faq_id":"dest-entrance","destination":"进站口","baseline":"进站口在哪里","text":"进站口在哪里","accent":"普通话"},
+  {"id":"C009","source_no":9,"faq_id":"dest-ticket","destination":"售票厅","baseline":"售票厅在哪","text":"售票厅在哪","accent":"河南话（中原官话）"},
+  {"id":"C010","source_no":10,"faq_id":"dest-waiting","destination":"候车室","baseline":"候车室怎么走","text":"候车室怎么走","accent":"普通话"},
+  {"id":"C011","source_no":11,"faq_id":"dest-nursing","destination":"母婴室","baseline":"母婴室在哪里","text":"母婴室在哪里","accent":"河南话（中原官话）"},
+  {"id":"C012","source_no":12,"faq_id":"dest-water","destination":"饮水处","baseline":"饮水处在哪","text":"饮水处在哪","accent":"普通话"}
+]

@@ -1,0 +1,19 @@
+[Unit]
+Description=Dialect Corpus Collector
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/corpus-collector
+Environment=PORT=8443
+Environment=HTTPS_CERT=/opt/corpus-collector/cert/fullchain.pem
+Environment=HTTPS_KEY=/opt/corpus-collector/cert/privkey.pem
+Environment=ADMIN_TOKEN=<ADMIN_TOKEN>
+ExecStart=/usr/bin/node /opt/corpus-collector/server.js
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/corpus-collector.log
+StandardError=append:/var/log/corpus-collector.log
+
+[Install]
+WantedBy=multi-user.target

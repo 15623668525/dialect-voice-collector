@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>后台管理 · 方言语料采集</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+    html { -webkit-text-size-adjust: 100%; }
+    [hidden] { display: none !important; }
+    body.auth-mode main.wrap {
+      min-height: 100dvh; display: flex; flex-direction: column; justify-content: flex-start;
+      padding-top: max(28px, calc(var(--safe-top) + 28px));
+      padding-bottom: calc(24px + var(--safe-bottom));
+    }
+    #loginCard { width: 100%; max-width: 420px; margin: 0 auto; }
+    #loginCard .card-head { justify-content: center; text-align: center; }
+    .login-row { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+    .login-row .field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--muted); }
+    .login-row input { width: 100%; min-height: 46px; padding: 11px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--text); }
+    .login-row input:focus { outline: 2px solid #bfdbfe; border-color: var(--primary); }
+    .login-submit { width: 100%; min-height: 46px; font-size: 16px; }
+    .login-tip { text-align: center; }
+    .login-error { color: #c0392b; font-size: 13px; min-height: 18px; text-align: center; }
+
+    .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .module-card {
+      width: 100%; min-height: 148px; padding: 20px; text-align: left; cursor: pointer;
+      background: #fff; border: 1px solid var(--line); border-radius: 12px; color: var(--text);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .module-card:hover { border-color: var(--primary); box-shadow: 0 6px 18px rgba(37, 99, 235, .08); }
+    .module-card:disabled { opacity: .62; cursor: not-allowed; }
+    .module-card:disabled:hover { border-color: var(--line); box-shadow: none; }
+    .module-card b { font-size: 18px; }
+    .module-card span { font-size: 13px; color: var(--muted); }
+    .module-card .tag { align-self: flex-start; margin-top: auto; }
+    .subnav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .subnav .link-btn { min-height: 38px; display: inline-flex; align-items: center; }
+
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .stat { flex: 1 1 120px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+    .stat b { display: block; font-size: 22px; color: var(--primary); }
+    .stat span { font-size: 12px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 500; background: #f8faff; }
+    .table-wrap { overflow-x: auto; }
+    audio { width: 180px; height: 34px; }
+    .filter-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+    .filter-row .field { display: flex; flex-direction: column; gap: 5px; }
+    select, input[type="password"], input[type="text"] { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; background: #fff; }
+    .topbar-actions { display: flex; gap: 8px; align-items: center; }
+
+    .baseline-name { font-weight: 600; }
+    .baseline-desc { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); }
+    .tag.ok { color: var(--green); background: #eaf6ee; }
+    .tag.off { color: var(--muted); background: #f0f3f8; }
+    .tag.primary { color: var(--primary); background: #e8f0ff; }
+    .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    #baselineMsg { min-height: 18px; }
+    /* 语料基线清单：桌面固定列宽，避免「81 条 / 启用」被压成竖排、按钮挤成两行 */
+    .baseline-table th:nth-child(1) { width: 84px; }
+    .baseline-table th:nth-child(3) { width: 88px; }
+    .baseline-table th:nth-child(4) { width: 76px; }
+    .baseline-table th:nth-child(5) { width: 76px; }
+    .baseline-table th:nth-child(6) { width: 184px; }
+    .baseline-table td:nth-child(n+3) { white-space: nowrap; }
+    .baseline-table .row-actions { flex-wrap: nowrap; }
+
+    /* 会话维护：桌面固定关键列宽，避免姓名被挤成竖排 */
+    .sessions-table th:nth-child(1) { width: 172px; }
+    .sessions-table th:nth-child(2) { min-width: 96px; }
+    .sessions-table th:nth-child(3) { width: 132px; }
+    .sessions-table th:nth-child(4) { width: 124px; }
+    .sessions-table th:nth-child(5) { width: 98px; }
+    .sessions-table td { vertical-align: middle; }
+    .sessions-table td:nth-child(1), .sessions-table td:nth-child(4) { white-space: nowrap; }
+    .sessions-table td:nth-child(2) { white-space: nowrap; }
+    .session-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; letter-spacing: .4px;
+      color: var(--primary); background: none; border: 0; padding: 2px 0; cursor: pointer; font-weight: 600;
+    }
+    .session-code:hover { text-decoration: underline; }
+    .session-user b { font-weight: 600; }
+    .session-user span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .prog-text { font-size: 12px; color: var(--text); }
+    .prog-skip { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .prog-pending { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .prog-track { display: block; margin-top: 4px; height: 5px; width: 100%; background: #eef1f6; border-radius: 999px; overflow: hidden; }
+    .prog-fill { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+    .cell-time { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .cell-time span { display: block; color: var(--muted); margin-top: 2px; }
+
+    /* 录音台账列表：紧凑单行（表头 ID/语料/语种/操作），更多展开详情 */
+    .ledger-table th:nth-child(1) { width: 76px; }
+    .ledger-table th:nth-child(3) { width: 84px; }
+    .ledger-table th:nth-child(4) { width: 138px; }
+    .ledger-table td { vertical-align: middle; padding: 8px; }
+    .ledger-id { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--primary); }
+    .ledger-skip-tag { margin-left: 6px; }
+    .tag.sync-tag { color: #5b3fbf; background: #efeaff; margin-left: 6px; }
+    .ledger-text-cell { word-break: break-all; }
+    .ledger-lang-cell { white-space: nowrap; }
+    .ledger-ops { display: flex; gap: 6px; flex-wrap: nowrap; }
+    .play-btn, .more-btn { min-width: 52px; text-align: center; }
+    .play-btn.playing { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .ledger-audio { display: none; }
+    .ledger-detail-row > td { background: #f8faff; padding: 8px 12px; }
+    .ledger-detail { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .ledger-detail .item { display: inline-flex; gap: 5px; }
+    .ledger-detail .item b { color: var(--text); font-weight: 500; }
+    .ledger-detail .del-btn { margin-left: auto; }
+
+    /* 回收站：每条被删语料一张卡片 */
+    .trash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .trash-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .trash-card .trash-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .trash-card .trash-id { font-weight: 600; color: var(--primary); font-variant-numeric: tabular-nums; }
+    .trash-card .trash-text { font-size: 14px; color: var(--text); word-break: break-all; }
+    .trash-card .trash-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    .trash-card .trash-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+    .trash-card .trash-actions .btn { flex: 1 1 auto; }
+    .empty-grid { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: 10px; padding: 24px; text-align: center; color: var(--muted); }
+
+    /* 操作日志 */
+    .oplog-table th:nth-child(1) { width: 150px; }
+    .oplog-table th:nth-child(2) { width: 100px; }
+    .op-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+    .op-tag.create { color: var(--primary); background: #e8f0ff; }
+    .op-tag.delete { color: #b26a00; background: #fff3e0; }
+    .op-tag.restore { color: var(--green); background: #eaf6ee; }
+    .op-tag.purge { color: #c0392b; background: #fdecea; }
+    .op-tag.sync { color: #5b3fbf; background: #efeaff; }
+
+    /* 手机竖屏：单列表单、模块卡片单列、台账转卡片 */
+    @media (max-width: 640px) {
+      .wrap { padding: 12px 12px calc(40px + var(--safe-bottom)); }
+      body.auth-mode main.wrap { padding-bottom: calc(20px + var(--safe-bottom)); }
+      #loginCard { max-width: 100%; }
+      body.auth-mode #loginCard { padding: 14px 12px; }
+      body.auth-mode #loginCard .card-head { margin-bottom: 8px; }
+      body.auth-mode .login-row { gap: 10px; margin-bottom: 10px; }
+      body.auth-mode .login-row input, body.auth-mode .login-submit { min-height: 44px; }
+      body.auth-mode .login-row input { padding: 9px 12px; }
+      body.auth-mode .login-tip { font-size: 12px; }
+      .topbar { align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+      .topbar h1 { font-size: 20px; }
+      .topbar-actions { width: 100%; justify-content: flex-end; }
+      .topbar-actions .link-btn { min-height: 40px; display: inline-flex; align-items: center; }
+      .card { padding: 14px; border-radius: 12px; }
+      .card-head { flex-wrap: wrap; gap: 8px; }
+      .module-grid { grid-template-columns: 1fr; gap: 10px; }
+      .module-card { min-height: 0; padding: 16px; }
+      .subnav { gap: 10px; }
+      .subnav .link-btn { min-height: 44px; }
+      .filter-row { flex-direction: column; align-items: stretch; gap: 12px; }
+      .filter-row .field, .filter-row .field input, .filter-row select { width: 100%; }
+      .filter-row input[type="file"] { font-size: 13px; max-width: 100%; }
+      .filter-row .btn { width: 100%; min-height: 44px; }
+      .row-actions { width: 100%; }
+      .row-actions .btn { min-height: 44px; }
+      .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .stat { padding: 10px; }
+      .stat b { font-size: 20px; }
+      .stat span { font-size: 11px; }
+      .table-wrap { overflow: visible; }
+      table, tbody, tr, td { display: block; width: 100%; }
+      thead { display: none; }
+      tbody { display: flex; flex-direction: column; gap: 10px; }
+      tbody tr { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+      tbody tr.empty-row { border-style: dashed; text-align: center; color: var(--muted); }
+      td { border: 0; padding: 5px 0; display: flex; gap: 10px; font-size: 13px; line-height: 1.5; word-break: break-all; }
+      td::before { content: attr(data-label); flex: 0 0 64px; color: var(--muted); font-size: 12px; }
+      td.empty-cell { display: block; text-align: center; }
+      td.empty-cell::before { display: none; }
+      td.audio-cell { display: block; padding-top: 8px; }
+      td.audio-cell::before { display: block; margin-bottom: 6px; }
+      audio { width: 100%; height: 40px; }
+      /* 录音台账：紧凑单行（覆盖上面的通用卡片化），一条语料默认只占一行 */
+      .ledger-table tbody { gap: 6px; }
+      .ledger-table tbody tr.ledger-row {
+        display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+        padding: 8px 10px;
+      }
+      .ledger-table td { display: block; width: auto; border: 0; padding: 0; font-size: 13px; line-height: 1.4; }
+      .ledger-table .ledger-row td::before { display: none; }
+      .ledger-table td.ledger-id-cell { flex: 0 0 auto; }
+      .ledger-table td.ledger-text-cell {
+        flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .ledger-table td.ledger-lang-cell { flex: 0 0 auto; font-size: 12px; color: var(--muted); }
+      .ledger-table td.ledger-op-cell { flex: 0 0 auto; }
+      .ledger-table .ledger-ops { gap: 4px; flex-wrap: nowrap; }
+      .ledger-table .ledger-ops .btn { min-height: 38px; min-width: 44px; padding: 6px 8px; font-size: 12px; }
+      .ledger-skip-tag { font-size: 10px; padding: 1px 6px; }
+      /* 更多展开的详情行：作为独立浅色块 */
+      .ledger-table tbody tr.ledger-detail-row { background: #f8faff; border-style: solid; border-color: #dbe6fa; padding: 8px 10px; }
+      .ledger-table td.ledger-detail-cell { display: block; width: 100%; }
+      .ledger-table td.ledger-detail-cell::before { display: none; }
+      .ledger-detail { flex-direction: column; gap: 5px; }
+      .ledger-detail .del-btn { margin-left: 0; width: 100%; min-height: 40px; }
+      /* 回收站卡片：单列铺满 */
+      .trash-grid { grid-template-columns: 1fr; gap: 10px; }
+      .trash-card .trash-actions .btn { min-height: 44px; }
+      /* 会话维护：卡片内姓名与语种同行时补分隔符 */
+      .sessions-table td.session-user span::before { content: '· '; }
+      .sessions-table td.session-user span { margin-top: 0; }
+      .session-code { font-size: 13px; }
+      /* 操作日志表格：手机转卡片 */
+      .oplog-table th:nth-child(1), .oplog-table th:nth-child(2) { width: auto; }
+      .oplog-table td::before { flex-basis: 62px; }
+    }
+  </style>
+</head>
+<body class="auth-mode">
+  <main class="wrap">
+    <header class="topbar">
+      <div><h1>后台管理</h1><p class="sub" id="pageSub">模块首页</p></div>
+      <div class="topbar-actions">
+        <button class="link-btn" id="logoutBtn" type="button" hidden>退出登录</button>
+        <a class="link-btn" href="/">← 返回采集</a>
+      </div>
+    </header>
+
+    <section class="card" id="loginCard">
+      <div class="card-head"><h2>管理员登录</h2></div>
+      <div class="login-row">
+        <label class="field">账号 <input id="loginUser" type="text" autocomplete="username" placeholder="admin"></label>
+        <label class="field">密码 <input id="loginPass" type="password" autocomplete="current-password" placeholder="admin"></label>
+        <button class="btn primary login-submit" id="loginBtn" type="button">登录</button>
+      </div>
+      <p class="hint login-tip">默认账号与密码均为 <b>admin</b>；登录后进入模块首页。会话 12 小时内有效。</p>
+      <p class="login-error" id="loginError"></p>
+    </section>
+
+    <div id="adminPanel" hidden>
+      <section class="card" id="moduleHome">
+        <div class="card-head"><h2>后台管理首页</h2><span class="tag">选择模块</span></div>
+        <p class="hint">登录后进入模块首页，点击卡片进入对应子页面；台账中删除的语料进入回收站，可恢复或彻底删除；所有操作均记录在操作日志。子页面可返回上级或回到采集首页。</p>
+        <div class="module-grid">
+          <button class="module-card" id="goCorpusBtn" type="button">
+            <b>语料基线</b>
+            <span>查看基线清单与启停/默认状态；下载模板、导入 CSV，维护朗读 text 清单</span>
+            <span class="tag" id="homeCorpusCount">— 条语料</span>
+          </button>
+          <button class="module-card" id="goLedgerBtn" type="button">
+            <b>录音台账</b>
+            <span>列表展示 ID / 语料 / 语种，播放按钮可播放暂停，更多展开时间 / 时长 / 姓名与删除按钮；支持会话筛选与导出 CSV</span>
+            <span class="tag" id="homeLedgerCount">— 条台账</span>
+          </button>
+          <button class="module-card" id="goSessionsBtn" type="button">
+            <b>会话维护</b>
+            <span>每个「姓名 + 语种 + 语料基线」对应唯一会话 ID，查看进度、跳过与最近活动，便于核对采集进度</span>
+            <span class="tag" id="homeSessionsCount">— 个会话</span>
+          </button>
+          <button class="module-card" id="goTrashBtn" type="button">
+            <b>回收站</b>
+            <span>查看从台账删除的语料卡片，可恢复到台账或彻底删除（含 wav 文件）</span>
+            <span class="tag" id="homeTrashCount">— 条回收站</span>
+          </button>
+          <button class="module-card" id="goOplogBtn" type="button">
+            <b>操作日志</b>
+            <span>记录生成、删除、恢复、彻底删除四类操作，最新在前，便于追溯</span>
+            <span class="tag" id="homeOplogCount">— 条日志</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="corpusView" hidden>
+        <div class="subnav">
+          <button class="link-btn" id="corpusBackBtn" type="button">← 返回上级页面</button>
+          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+        </div>
+        <section class="card" id="baselineListCard">
+          <div class="card-head">
+            <h2>语料基线清单</h2>
+            <span class="tag" id="baselineCount">— 个清单</span>
+          </div>
+          <div class="filter-row">
+            <button class="btn ghost" id="baselineRefreshBtn" type="button">刷新清单</button>
+            <span class="hint">每个清单可启用或关闭；全局默认唯一，设为默认会自动启用，关闭默认会自动转移或取消。</span>
+          </div>
+          <div class="table-wrap">
+            <table class="baseline-table">
+              <thead><tr><th>清单 ID</th><th>名称</th><th>语料数</th><th>状态</th><th>默认</th><th>操作</th></tr></thead>
+              <tbody id="baselineTbody"><tr class="empty-row"><td class="empty-cell" colspan="6">点击「刷新清单」查看数据</td></tr></tbody>
+            </table>
+          </div>
+          <p class="hint" id="baselineMsg"></p>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <h2>语料基线 · 模板与导入</h2>
+            <span class="tag" id="corpusCount">— 条语料</span>
+          </div>
+          <div class="filter-row">
+            <button class="btn ghost" id="templateBtn" type="button">下载语料模板</button>
+            <label class="hint field">选择 CSV 文件 <input id="corpusFile" type="file" accept=".csv,text/csv"></label>
+            <label class="hint field">新基线名称 <input id="newBaselineName" type="text" maxlength="40" placeholder="留空则取文件名" autocomplete="off"></label>
+            <button class="btn primary" id="importBtn" type="button">导入为新基线</button>
+          </div>
+          <p class="hint">导入的 CSV 会作为一条独立的新语料基线：语料追加进语料池（冲突 ID 自动重编号），既有基线与全局默认不受影响；Excel 另存的 ANSI/GBK 编码会自动识别。仅保留 text 非空的行。</p>
+          <p class="hint" id="importResult"></p>
+        </section>
+      </section>
+
+      <section id="ledgerView" hidden>
+        <div class="subnav">
+          <button class="link-btn" id="ledgerBackBtn" type="button">← 返回上级页面</button>
+          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+        </div>
+        <section class="card">
+          <div class="card-head"><h2>录音台账</h2><span class="tag">录音文件 / 唯一 ID / 语料 text 映射</span></div>
+          <div class="filter-row">
+            <label class="hint field">会话筛选 <select id="sessionFilter"><option value="">全部会话</option></select></label>
+            <button class="btn primary" id="loadBtn" type="button">加载台账</button>
+            <button class="btn ghost" id="exportBtn" type="button">导出 CSV</button>
+          </div>
+          <div class="stats" id="stats"></div>
+          <div class="table-wrap">
+            <table class="ledger-table">
+              <thead><tr><th>ID</th><th>语料</th><th>语种</th><th>操作</th></tr></thead>
+              <tbody id="tbody"><tr class="empty-row"><td class="empty-cell" colspan="4">点击「加载台账」查看数据</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="sessionsView" hidden>
+        <div class="subnav">
+          <button class="link-btn" id="sessionsBackBtn" type="button">← 返回上级页面</button>
+          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+        </div>
+        <section class="card">
+          <div class="card-head">
+            <h2>会话维护</h2>
+            <span class="tag" id="sessionsCount">— 个会话</span>
+          </div>
+          <div class="filter-row">
+            <label class="hint field">关键词 <input id="sessionKeyword" type="text" maxlength="40" placeholder="姓名 / 语种 / 会话 ID" autocomplete="off"></label>
+            <label class="hint field">语料基线 <select id="sessionBaselineFilter"><option value="">全部基线</option></select></label>
+            <button class="btn primary" id="sessionsLoadBtn" type="button">加载会话</button>
+            <button class="btn ghost" id="sessionsExportBtn" type="button">导出 CSV</button>
+          </div>
+          <p class="hint">会话 ID 由「姓名 + 语种 + 语料基线」唯一确定：同一组合再次进入会复用同一会话并延续进度，换姓名、语种或基线则生成新会话。姓名与语种的大小写、首尾空格不影响判定。点击会话 ID 可复制。</p>
+          <div class="stats" id="sessionsStats"></div>
+          <div class="table-wrap">
+            <table class="sessions-table">
+              <thead><tr><th>会话 ID</th><th>姓名 / 语种</th><th>语料基线</th><th>进度</th><th>最近活动</th></tr></thead>
+              <tbody id="sessionsTbody"><tr class="empty-row"><td class="empty-cell" colspan="5">点击「加载会话」查看数据</td></tr></tbody>
+            </table>
+          </div>
+          <p class="hint" id="sessionsMsg"></p>
+        </section>
+      </section>
+
+      <section id="trashView" hidden>
+        <div class="subnav">
+          <button class="link-btn" id="trashBackBtn" type="button">← 返回上级页面</button>
+          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+        </div>
+        <section class="card">
+          <div class="card-head"><h2>回收站 · 已删除语料</h2><span class="tag" id="trashCount">— 条回收站</span></div>
+          <div class="filter-row">
+            <button class="btn primary" id="trashLoadBtn" type="button">加载回收站</button>
+            <span class="hint">从台账删除的语料会移入此处，wav 文件保留；可恢复到台账或彻底删除。</span>
+          </div>
+          <p class="hint" id="trashMsg"></p>
+          <div class="trash-grid" id="trashList"></div>
+        </section>
+      </section>
+
+      <section id="oplogView" hidden>
+        <div class="subnav">
+          <button class="link-btn" id="oplogBackBtn" type="button">← 返回上级页面</button>
+          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+        </div>
+        <section class="card">
+          <div class="card-head"><h2>操作日志</h2><span class="tag" id="oplogCount">— 条日志</span></div>
+          <div class="filter-row">
+            <button class="btn primary" id="oplogLoadBtn" type="button">加载日志</button>
+            <label class="hint field">操作类型 <select id="oplogActionFilter"><option value="">全部</option><option value="create">生成</option><option value="sync">同步</option><option value="delete">删除</option><option value="restore">恢复</option><option value="purge">彻底删除</option></select></label>
+          </div>
+          <p class="hint" id="oplogMsg"></p>
+          <div class="table-wrap">
+            <table class="oplog-table">
+              <thead><tr><th>时间</th><th>操作</th><th>语料</th><th>姓名 · 语种</th><th>说明</th></tr></thead>
+              <tbody id="oplogTbody"><tr class="empty-row"><td class="empty-cell" colspan="5">点击「加载日志」查看数据</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const TOKEN_KEY = 'corpus_admin_token';
+    const VIEWS = ['home', 'corpus', 'ledger', 'sessions', 'trash', 'oplog'];
+    let token = sessionStorage.getItem(TOKEN_KEY) || '';
+    let rows = [];
+    let trashRows = [];
+    let oplogRows = [];
+    let baselines = [];
+
+    function setToken(value) {
+      token = value || '';
+      if (token) sessionStorage.setItem(TOKEN_KEY, token);
+      else sessionStorage.removeItem(TOKEN_KEY);
+    }
+
+    function headers(extra = {}) {
+      return Object.assign({ 'X-Admin-Token': token }, extra);
+    }
+
+    function currentView() {
+      const view = location.hash.replace('#', '');
+      return VIEWS.includes(view) ? view : 'home';
+    }
+
+    function applyRoute() {
+      if (!token) return;
+      const view = currentView();
+      $('moduleHome').hidden = view !== 'home';
+      $('corpusView').hidden = view !== 'corpus';
+      $('ledgerView').hidden = view !== 'ledger';
+      $('sessionsView').hidden = view !== 'sessions';
+      $('trashView').hidden = view !== 'trash';
+      $('oplogView').hidden = view !== 'oplog';
+      $('pageSub').textContent = view === 'corpus' ? '语料基线 / 清单与导入'
+        : view === 'ledger' ? '录音台账 / 映射'
+        : view === 'sessions' ? '会话维护 / 用户 · 语种 · 基线'
+        : view === 'trash' ? '回收站 / 已删除语料'
+        : view === 'oplog' ? '操作日志 / 全程追溯' : '模块首页';
+      if (view !== 'ledger') stopPlayback();
+      if (view === 'home') loadSessionsSummary();
+      if (view === 'corpus') { loadBaselines(); loadCorpusCount(); }
+      if (view === 'ledger') load();
+      if (view === 'sessions') loadSessions();
+      if (view === 'trash') loadTrash();
+      if (view === 'oplog') loadOplog();
+    }
+
+    function goView(view) {
+      if (!VIEWS.includes(view)) return;
+      location.hash = view;
+      applyRoute();
+    }
+
+    function showLogin(message) {
+      $('adminPanel').hidden = true;
+      $('loginCard').hidden = false;
+      $('logoutBtn').hidden = true;
+      $('loginError').textContent = message || '';
+      document.body.classList.add('auth-mode');
+    }
+
+    function showAdmin() {
+      $('loginCard').hidden = true;
+      $('adminPanel').hidden = false;
+      $('logoutBtn').hidden = false;
+      $('loginError').textContent = '';
+      document.body.classList.remove('auth-mode');
+      if (!VIEWS.includes(location.hash.replace('#', ''))) {
+        history.replaceState(null, '', location.pathname + location.search + '#home');
+      }
+      applyRoute();
+    }
+
+    function expired(res) {
+      if (res.status !== 401) return false;
+      setToken('');
+      showLogin('登录已过期或令牌无效，请重新登录');
+      return true;
+    }
+
+    async function login() {
+      const btn = $('loginBtn');
+      $('loginError').textContent = '';
+      btn.disabled = true; btn.textContent = '登录中…';
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '登录失败');
+        setToken(data.token);
+        $('loginPass').value = '';
+        // 登录成功后统一回到模块首页：避免令牌过期/残留 #ledger 等子页 hash 时直接跳进台账
+        history.replaceState(null, '', location.pathname + location.search + '#home');
+        showAdmin();
+        await loadCorpusCount();
+        await loadBaselines();
+        await load();
+        await loadTrash();
+        await loadOplog();
+      } catch (err) {
+        $('loginError').textContent = err.message;
+      } finally {
+        btn.disabled = false; btn.textContent = '登录';
+      }
+    }
+
+    async function logout() {
+      try { await fetch('/api/admin/logout', { method: 'POST', headers: headers() }); } catch (_) { /* 忽略 */ }
+      setToken('');
+      stopPlayback();
+      rows = [];
+      trashRows = [];
+      oplogRows = [];
+      location.hash = 'home';
+      showLogin('已退出登录');
+    }
+
+    function esc(value) {
+      return String(value === undefined || value === null ? '' : value)
+        .replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function renderBaselines() {
+      $('baselineCount').textContent = baselines.length + ' 个清单';
+      $('baselineTbody').innerHTML = baselines.length ? baselines.map((b) => {
+        const state = b.enabled ? '<span class="tag ok">启用</span>' : '<span class="tag off">关闭</span>';
+        const def = b.is_default ? '<span class="tag primary">默认</span>' : '—';
+        const actions = '<div class="row-actions">'
+          + `<button class="btn tiny ghost baseline-state-btn" type="button" data-id="${esc(b.id)}" data-enabled="${b.enabled ? 'true' : 'false'}">${b.enabled ? '关闭' : '启用'}</button>`
+          + `<button class="btn tiny ${b.is_default ? 'ghost' : 'primary'} baseline-default-btn" type="button" data-id="${esc(b.id)}"${b.is_default ? ' disabled' : ''}>${b.is_default ? '当前默认' : '设为默认'}</button>`
+          + '</div>';
+        return '<tr>' + [
+          cell('清单 ID', esc(b.id)),
+          cell('名称', `<div><span class="baseline-name">${esc(b.name)}</span><span class="baseline-desc">${esc(b.description || '')}</span></div>`),
+          cell('语料数', (b.corpus_count || 0) + ' 条'),
+          cell('状态', state),
+          cell('默认', def),
+          cell('操作', actions),
+        ].join('') + '</tr>';
+      }).join('') : '<tr class="empty-row"><td class="empty-cell" colspan="6">暂无语料基线清单</td></tr>';
+    }
+
+    async function loadBaselines() {
+      try {
+        const res = await fetch('/api/baselines', { headers: headers() });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '加载失败');
+        baselines = data.items || [];
+        renderBaselines();
+      } catch (err) {
+        $('baselineMsg').textContent = '加载基线清单失败：' + err.message;
+      }
+    }
+
+    async function baselineAction(id, action, body) {
+      const msg = $('baselineMsg');
+      msg.textContent = '处理中…';
+      try {
+        const res = await fetch('/api/baselines/' + encodeURIComponent(id) + '/' + action, {
+          method: 'POST',
+          headers: headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(body || {}),
+        });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '操作失败');
+        baselines = data.items || [];
+        renderBaselines();
+        msg.textContent = action === 'default' ? '已设为全局默认基线'
+          : (body.enabled ? '已启用该基线' : '已关闭该基线');
+      } catch (err) {
+        msg.textContent = '操作失败：' + err.message;
+      }
+    }
+
+    // ---------- 回收站 ----------
+    function renderTrash() {
+      $('trashCount').textContent = trashRows.length + ' 条回收站';
+      $('homeTrashCount').textContent = trashRows.length + ' 条回收站';
+      const list = $('trashList');
+      if (!trashRows.length) {
+        list.innerHTML = '<div class="empty-grid">回收站为空，删除的语料会显示在这里</div>';
+        return;
+      }
+      list.innerHTML = trashRows.map((r) => {
+        const time = r.deleted_at ? r.deleted_at.replace('T', ' ').slice(0, 19) : '—';
+        const who = [r.name, r.language].filter(Boolean).join(' · ') || '—';
+        const typeTag = r.type === 'skip' ? '<span class="tag off">跳过</span>' : '';
+        return '<div class="trash-card">'
+          + '<div class="trash-head"><span class="trash-id">' + esc(r.corpus_id || '—') + '</span>' + typeTag + '</div>'
+          + '<div class="trash-text">' + esc(r.text || '') + '</div>'
+          + '<div class="trash-meta">'
+            + `<span>录音ID：${esc(r.record_id || '—')}</span>`
+            + `<span>姓名：${esc(who)}</span>`
+            + `<span>删除于：${esc(time)}</span>`
+          + '</div>'
+          + '<div class="trash-actions">'
+            + `<button class="btn tiny ghost trash-restore-btn" type="button" data-trash-id="${esc(r.trash_id || '')}">恢复到台账</button>`
+            + `<button class="btn tiny warn trash-purge-btn" type="button" data-trash-id="${esc(r.trash_id || '')}">彻底删除</button>`
+          + '</div>'
+          + '</div>';
+      }).join('');
+    }
+
+    async function loadTrash() {
+      try {
+        const res = await fetch('/api/trash', { headers: headers() });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '加载失败');
+        trashRows = data.rows || [];
+        renderTrash();
+      } catch (err) {
+        $('trashMsg').textContent = '加载回收站失败：' + err.message;
+      }
+    }
+
+    async function trashAction(action, trashId) {
+      if (!trashId) return;
+      const isPurge = action === 'purge';
+      const ok = confirm(isPurge
+        ? '确认彻底删除该语料？\n\n该操作不可撤销：回收站记录将被移除，对应的 wav 音频文件会一并从服务器删除。'
+        : '确认恢复该语料到台账？\n\n语料将重新出现在录音台账列表中。');
+      if (!ok) return;
+      const msg = $('trashMsg');
+      msg.textContent = '处理中…';
+      try {
+        const res = await fetch('/api/trash/' + action, {
+          method: 'POST',
+          headers: headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ trash_id: trashId }),
+        });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '操作失败');
+        msg.textContent = isPurge
+          ? `已彻底删除，回收站剩余 ${data.total} 条` + (data.purged.wav_deleted ? '，wav 已移除' : '')
+          : `已恢复到台账，当前台账 ${data.total} 条，回收站剩余 ${data.trash_total} 条`;
+        await loadTrash();
+        await load();
+      } catch (err) {
+        msg.textContent = '操作失败：' + err.message;
+      }
+    }
+
+    // ---------- 操作日志 ----------
+    function renderOplog() {
+      $('oplogCount').textContent = oplogRows.length + ' 条日志';
+      $('homeOplogCount').textContent = oplogRows.length + ' 条日志';
+      const filter = $('oplogActionFilter').value;
+      const shown = oplogRows.filter((r) => !filter || r.action === filter);
+      $('oplogTbody').innerHTML = shown.length ? shown.map((r) => {
+        const time = r.time ? r.time.replace('T', ' ').slice(0, 19) : '—';
+        const who = [r.name, r.language].filter(Boolean).join(' · ') || '—';
+        const tag = `<span class="op-tag ${esc(r.action)}">${esc(r.action_text || r.action)}</span>`;
+        return '<tr>' + [
+          cell('时间', esc(time)),
+          cell('操作', tag),
+          cell('语料', `${esc(r.corpus_id || (r.corpus_count ? r.corpus_count + ' 条' : '—'))}${r.text ? ' · ' + esc(r.text) : ''}`),
+          cell('姓名', esc(who)),
+          cell('说明', esc(r.detail || '')),
+        ].join('') + '</tr>';
+      }).join('') : '<tr class="empty-row"><td class="empty-cell" colspan="5">暂无操作日志</td></tr>';
+    }
+
+    async function loadOplog() {
+      try {
+        const res = await fetch('/api/oplog', { headers: headers() });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '加载失败');
+        oplogRows = data.rows || [];
+        renderOplog();
+      } catch (err) {
+        $('oplogMsg').textContent = '加载操作日志失败：' + err.message;
+      }
+    }
+
+    function cell(label, value, cls = '') {
+      return `<td data-label="${label}"${cls ? ' class="' + cls + '"' : ''}>${value}</td>`;
+    }
+
+    let ledgerShown = [];
+    let activeAudio = null;
+    let activePlayBtn = null;
+    let isPlaying = false;
+
+    function stopPlayback() {
+      if (activeAudio) { try { activeAudio.pause(); } catch (_) {} activeAudio = null; }
+      activePlayBtn = null;
+      isPlaying = false;
+    }
+
+    function audioSrc(r) {
+      return '/recordings/' + encodeURIComponent(r.session_id) + '/'
+        + encodeURIComponent(String(r.wav_file || '').split('/').pop()) + '?token=' + encodeURIComponent(token);
+    }
+
+    function setPlayBtn(btn, playing) {
+      btn.textContent = playing ? '暂停' : '播放';
+      btn.classList.toggle('playing', !!playing);
+      btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+    }
+
+    function togglePlay(btn) {
+      const row = ledgerShown[Number(btn.dataset.idx)];
+      if (!row || row.type !== 'record') return;
+      if (activeBtnIs(btn)) {
+        if (isPlaying) { activeAudio.pause(); isPlaying = false; setPlayBtn(btn, false); }
+        else { activeAudio.play().catch(() => {}); isPlaying = true; setPlayBtn(btn, true); }
+        return;
+      }
+      stopPlayback();
+      const audio = new Audio(audioSrc(row));
+      audio.addEventListener('ended', () => {
+        if (activeAudio === audio) { activeAudio = null; activePlayBtn = null; isPlaying = false; }
+        setPlayBtn(btn, false);
+      });
+      audio.play().catch(() => {});
+      activeAudio = audio;
+      activePlayBtn = btn;
+      isPlaying = true;
+      setPlayBtn(btn, true);
+    }
+
+    function activeBtnIs(btn) {
+      return activePlayBtn === btn && !!activeAudio;
+    }
+
+    function toggleMore(btn) {
+      const detail = btn.closest('tr').nextElementSibling;
+      if (!detail || !detail.classList.contains('ledger-detail-row')) return;
+      const willOpen = detail.hidden;
+      detail.hidden = !willOpen;
+      btn.textContent = willOpen ? '收起' : '更多';
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+
+    function render() {
+      stopPlayback();
+      const records = rows.filter((r) => r.type === 'record');
+      const skips = rows.filter((r) => r.type === 'skip');
+      const sessions = new Set(records.map((r) => r.session_id));
+      $('stats').innerHTML = [
+        ['录音条数', records.length], ['会话数', sessions.size],
+        ['跳过条数', skips.length], ['台账总条目', rows.length],
+      ].map(([label, value]) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`).join('');
+      $('homeLedgerCount').textContent = rows.length + ' 条台账';
+
+      const filter = $('sessionFilter').value;
+      const shown = rows.filter((r) => !filter || r.session_id === filter);
+      ledgerShown = shown;
+      if (!shown.length) {
+        $('tbody').innerHTML = '<tr class="empty-row"><td class="empty-cell" colspan="4">暂无数据</td></tr>';
+        return;
+      }
+      $('tbody').innerHTML = shown.map((r, idx) => {
+        const isSkip = r.type === 'skip';
+        const idText = `<span class="ledger-id">${esc(r.corpus_id || '—')}</span>`
+          + (isSkip ? '<span class="tag off ledger-skip-tag">跳过</span>' : '')
+          + (r.synced ? '<span class="tag sync-tag">同步</span>' : '');
+        const corpusText = esc(r.text || '');
+        const playBtn = !isSkip
+          ? `<button class="btn tiny play-btn" type="button" data-idx="${idx}" aria-pressed="false">播放</button>`
+          : '<button class="btn tiny play-btn" type="button" disabled>无录音</button>';
+        const moreBtn = `<button class="btn tiny ghost more-btn" type="button" aria-expanded="false">更多</button>`;
+        const time = r.created_at ? r.created_at.replace('T', ' ').slice(0, 19) : '—';
+        const duration = !isSkip ? `${((r.duration_ms || 0) / 1000).toFixed(1)}s` : '—';
+        const who = [r.name, r.language].filter(Boolean).join(' · ') || '—';
+        const mainRow = '<tr class="ledger-row">' + [
+          cell('ID', idText, 'ledger-id-cell'),
+          cell('语料', corpusText, 'ledger-text-cell'),
+          cell('语种', esc(r.language || '—'), 'ledger-lang-cell'),
+          cell('操作', `<div class="ledger-ops">${playBtn}${moreBtn}</div>`, 'ledger-op-cell'),
+        ].join('') + '</tr>';
+        const delBtn = `<button class="btn tiny warn del-btn" type="button" data-line="${Number(r._line) || 0}" data-label="${esc(r.corpus_id || '')} ${esc(r.text || '')}">删除</button>`;
+        const detailRow = '<tr class="ledger-detail-row" hidden>'
+          + '<td class="ledger-detail-cell" colspan="4"><div class="ledger-detail">'
+            + `<span class="item">时间：<b>${esc(time)}</b></span>`
+            + `<span class="item">时长：<b>${esc(duration)}</b></span>`
+            + `<span class="item">姓名：<b>${esc(who)}</b></span>`
+            + (isSkip ? '' : `<span class="item">录音ID：<b>${esc(r.record_id || '')}</b></span>`)
+            + (r.synced && r.synced_from
+              ? `<span class="item">同步来源：<b>${esc(r.synced_from.session_id || '')}</b> · ${esc(r.synced_from.corpus_id || '')}（${esc(r.synced_from.record_id || '')}）</span>`
+              : '')
+            + delBtn
+            + '</div></td>'
+          + '</tr>';
+        return mainRow + detailRow;
+      }).join('');
+    }
+
+    async function load() {
+      try {
+        const res = await fetch('/api/ledger', { headers: headers() });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '加载失败');
+        rows = data.rows || [];
+        const sessions = [...new Set(rows.map((r) => r.session_id))];
+        const sel = $('sessionFilter');
+        const previous = sel.value;
+        sel.innerHTML = '<option value="">全部会话</option>' + sessions.map((s) => {
+          const r = rows.find((x) => x.session_id === s);
+          return `<option value="${s}">${s} · ${r ? r.name : ''}</option>`;
+        }).join('');
+        sel.value = previous;
+        render();
+      } catch (err) { alert('加载台账失败：' + err.message); }
+    }
+
+    // 台账删除：移入回收站（不立即删除 wav，可恢复）
+    async function deleteLedgerRow(line, label) {
+      if (!line) return;
+      const ok = confirm(`确认删除台账第 ${line} 条（${label || '未命名'}）？\n\n该条目会从台账移除并进入回收站，音频文件暂时保留；可在回收站恢复或彻底删除。`);
+      if (!ok) return;
+      try {
+        const res = await fetch('/api/ledger/delete', {
+          method: 'POST',
+          headers: headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ line: Number(line) }),
+        });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '删除失败');
+        alert(`已移入回收站，台账剩余 ${data.total} 条。可在回收站恢复或彻底删除。`);
+        await load();
+        renderTrash();
+      } catch (err) {
+        alert('删除失败：' + err.message);
+      }
+    }
+
+    async function exportCsv() {
+      try {
+        const res = await fetch('/api/export', { headers: headers() });
+        if (expired(res)) return;
+        if (!res.ok) throw new Error('导出失败 ' + res.status);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'corpus_ledger.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch (err) { alert(err.message); }
+    }
+
+    /* ---------- 会话维护：姓名 + 语种 + 语料基线 → 唯一会话 ID ---------- */
+
+    let sessionRows = [];
+
+    function fmtTime(value) {
+      return value ? String(value).replace('T', ' ').slice(0, 19) : '—';
+    }
+
+    function fillSessionBaselineFilter(items) {
+      const sel = $('sessionBaselineFilter');
+      if (sel.dataset.filled === '1') return;
+      const map = new Map();
+      items.forEach((s) => { if (s.baseline_id) map.set(s.baseline_id, s.baseline_name || s.baseline_id); });
+      sel.innerHTML = '<option value="">全部基线</option>'
+        + [...map.entries()].map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join('');
+      sel.dataset.filled = '1';
+    }
+
+    function filteredSessions() {
+      const kw = ($('sessionKeyword').value || '').trim().toLowerCase();
+      const baseline = $('sessionBaselineFilter').value;
+      return sessionRows.filter((s) => {
+        if (baseline && s.baseline_id !== baseline) return false;
+        if (!kw) return true;
+        return [s.id, s.name, s.language, s.baseline_name].join(' ').toLowerCase().includes(kw);
+      });
+    }
+
+    function renderSessions() {
+      const rowsAll = sessionRows;
+      const list = filteredSessions();
+      $('sessionsCount').textContent = rowsAll.length + ' 个会话';
+      $('homeSessionsCount').textContent = rowsAll.length + ' 个会话';
+
+      const recordedTotal = rowsAll.reduce((n, s) => n + s.recorded, 0);
+      const users = new Set(rowsAll.map((s) => (s.name || '').trim().toLowerCase())).size;
+      const active = rowsAll.filter((s) => s.recorded > 0).length;
+      $('sessionsStats').innerHTML = [
+        ['会话数', rowsAll.length], ['采集人', users], ['有录音会话', active], ['录音合计', recordedTotal],
+      ].map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+
+      $('sessionsTbody').innerHTML = list.length ? list.map((s) => {
+        const total = s.baseline_total || 0;
+        const dup = total && s.recorded > total ? `（重复 ${s.recorded - total}）` : '';
+        const prog = total ? `${s.recorded} / ${total} · ${s.progress}%${dup}` : `${s.recorded} 条`;
+        const [day, clock] = String(fmtTime(s.last_activity_at)).split(' ');
+        return '<tr>'
+          + `<td data-label="会话 ID"><button class="session-code session-copy-btn" type="button" title="点击复制会话 ID" data-id="${esc(s.id)}">${esc(s.id)}</button></td>`
+          + `<td data-label="姓名 / 语种" class="session-user"><b>${esc(s.name || '—')}</b><span>${esc(s.language || '—')}</span></td>`
+          + `<td data-label="语料基线">${esc(s.baseline_name || '—')}${s.baseline_id ? `<span class="hint"> · ${esc(s.baseline_id)}</span>` : ''}</td>`
+          + `<td data-label="进度"><span class="prog-text">${prog}</span>`
+          + (s.skipped ? `<span class="prog-skip">跳过 ${s.skipped}</span>` : '')
+          + (total ? `<span class="prog-pending">待录 ${s.pending}</span>` : '')
+          + `<span class="prog-track"><i class="prog-fill" style="width:${total ? s.progress : 0}%"></i></span></td>`
+          + `<td data-label="最近活动"><span class="cell-time">${esc(day || '—')}<span>${esc(clock || '')}</span></span></td>`
+          + '</tr>';
+      }).join('') : '<tr class="empty-row"><td class="empty-cell" colspan="5">没有匹配的会话</td></tr>';
+
+      $('sessionsMsg').textContent = list.length === rowsAll.length
+        ? ''
+        : `已按筛选显示 ${list.length} / ${rowsAll.length} 个会话`;
+    }
+
+    async function loadSessions() {
+      try {
+        const res = await fetch('/api/sessions', { headers: headers() });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '加载失败');
+        sessionRows = data.items || [];
+        fillSessionBaselineFilter(sessionRows);
+        renderSessions();
+      } catch (err) {
+        $('sessionsMsg').textContent = '加载失败：' + err.message;
+      }
+    }
+
+    // 首页卡片上的会话数：不阻塞，失败静默
+    async function loadSessionsSummary() {
+      try {
+        const res = await fetch('/api/sessions', { headers: headers() });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.ok !== false) $('homeSessionsCount').textContent = (data.total || 0) + ' 个会话';
+      } catch (_) { /* 忽略 */ }
+    }
+
+    function exportSessionsCsv() {
+      const list = filteredSessions();
+      if (!list.length) return alert('当前没有可导出的会话');
+      const head = ['会话ID', '姓名', '语种', '语料基线ID', '语料基线', '已录', '跳过', '待录', '基线语料数', '进度%', '创建时间', '最近活动'];
+      const body = list.map((s) => [
+        s.id, s.name, s.language, s.baseline_id, s.baseline_name,
+        s.recorded, s.skipped, s.pending, s.baseline_total, s.progress, fmtTime(s.created_at), fmtTime(s.last_activity_at),
+      ].map((v) => `"${String(v === undefined || v === null ? '' : v).replace(/"/g, '""')}"`).join(','));
+      const csv = '\uFEFF' + [head.join(','), ...body].join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = 'sessions.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    async function copySessionId(id) {
+      try {
+        await navigator.clipboard.writeText(id);
+        $('sessionsMsg').textContent = '已复制会话 ID：' + id;
+      } catch (_) {
+        $('sessionsMsg').textContent = '复制失败，请手动选择：' + id;
+      }
+    }
+
+    async function loadCorpusCount() {
+      try {
+        const data = await (await fetch('/api/corpus')).json();
+        const text = data.total + ' 条语料';
+        $('corpusCount').textContent = text;
+        $('homeCorpusCount').textContent = text;
+      } catch (_) { /* 忽略 */ }
+    }
+
+    async function downloadTemplate() {
+      try {
+        const res = await fetch('/api/corpus/template', { headers: headers() });
+        if (expired(res)) return;
+        if (!res.ok) throw new Error('下载失败 ' + res.status);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'corpus_template.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch (err) { alert('模板下载失败：' + err.message); }
+    }
+
+    // CSV 解码：优先 UTF-8；出现替换符则按 GBK/ANSI 重新解码（Excel 另存常见）
+    async function readCsvText(file) {
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('\uFFFD')) {
+        try { text = new TextDecoder('gbk').decode(buf); } catch (_) { /* 保持 UTF-8 结果 */ }
+      }
+      return text;
+    }
+
+    async function importCorpus() {
+      const file = $('corpusFile').files[0];
+      if (!file) return alert('请先选择 CSV 文件');
+      const name = ($('newBaselineName').value || '').trim()
+        || file.name.replace(/\.csv$/i, '');
+      const btn = $('importBtn');
+      btn.disabled = true; btn.textContent = '导入中…';
+      try {
+        const res = await fetch('/api/corpus/import', {
+          method: 'POST',
+          headers: headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ csv: await readCsvText(file), name, mode: 'append' }),
+        });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '导入失败');
+        const extra = data.warnings.length ? '；提示：' + data.warnings.slice(0, 3).join(' / ') : '';
+        $('importResult').textContent = `导入成功：新增语料 ${data.added} 条，语料池共 ${data.total} 条；`
+          + `已创建独立基线「${data.baseline_name}」（${data.baseline_id}，含 ${data.baseline_count} 条，可在采集页选择）` + extra;
+        await loadCorpusCount();
+        await loadBaselines();
+      } catch (err) {
+        $('importResult').textContent = '导入失败：' + err.message;
+      } finally {
+        btn.disabled = false; btn.textContent = '导入为新基线';
+      }
+    }
+
+    $('loginBtn').addEventListener('click', login);
+    $('loginPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+    $('logoutBtn').addEventListener('click', logout);
+    $('goCorpusBtn').addEventListener('click', () => goView('corpus'));
+    $('goLedgerBtn').addEventListener('click', () => goView('ledger'));
+    $('goSessionsBtn').addEventListener('click', () => goView('sessions'));
+    $('goTrashBtn').addEventListener('click', () => goView('trash'));
+    $('goOplogBtn').addEventListener('click', () => goView('oplog'));
+    $('corpusBackBtn').addEventListener('click', () => goView('home'));
+    $('ledgerBackBtn').addEventListener('click', () => goView('home'));
+    $('sessionsBackBtn').addEventListener('click', () => goView('home'));
+    $('trashBackBtn').addEventListener('click', () => goView('home'));
+    $('oplogBackBtn').addEventListener('click', () => goView('home'));
+    window.addEventListener('hashchange', applyRoute);
+    $('loadBtn').addEventListener('click', load);
+    $('exportBtn').addEventListener('click', exportCsv);
+    $('templateBtn').addEventListener('click', downloadTemplate);
+    $('importBtn').addEventListener('click', importCorpus);
+    $('baselineRefreshBtn').addEventListener('click', loadBaselines);
+    $('baselineTbody').addEventListener('click', (e) => {
+      const stateBtn = e.target.closest('.baseline-state-btn');
+      if (stateBtn) {
+        baselineAction(stateBtn.dataset.id, 'state', { enabled: stateBtn.dataset.enabled !== 'true' });
+        return;
+      }
+      const defBtn = e.target.closest('.baseline-default-btn');
+      if (defBtn && !defBtn.disabled) baselineAction(defBtn.dataset.id, 'default', {});
+    });
+    $('sessionFilter').addEventListener('change', render);
+    $('sessionsLoadBtn').addEventListener('click', loadSessions);
+    $('sessionsExportBtn').addEventListener('click', exportSessionsCsv);
+    $('sessionKeyword').addEventListener('input', renderSessions);
+    $('sessionBaselineFilter').addEventListener('change', renderSessions);
+    $('sessionsTbody').addEventListener('click', (e) => {
+      const btn = e.target.closest('.session-copy-btn');
+      if (btn) copySessionId(btn.dataset.id);
+    });
+    $('tbody').addEventListener('click', (e) => {
+      const playBtn = e.target.closest('.play-btn');
+      if (playBtn && !playBtn.disabled) { togglePlay(playBtn); return; }
+      const moreBtn = e.target.closest('.more-btn');
+      if (moreBtn) { toggleMore(moreBtn); return; }
+      const delBtn = e.target.closest('.del-btn');
+      if (delBtn) deleteLedgerRow(Number(delBtn.dataset.line), delBtn.dataset.label || '');
+    });
+    $('trashLoadBtn').addEventListener('click', loadTrash);
+    $('trashList').addEventListener('click', (e) => {
+      const restoreBtn = e.target.closest('.trash-restore-btn');
+      if (restoreBtn) { trashAction('restore', restoreBtn.dataset.trashId); return; }
+      const purgeBtn = e.target.closest('.trash-purge-btn');
+      if (purgeBtn) trashAction('purge', purgeBtn.dataset.trashId);
+    });
+    $('oplogLoadBtn').addEventListener('click', loadOplog);
+    $('oplogActionFilter').addEventListener('change', renderOplog);
+
+    if (token) { showAdmin(); loadCorpusCount(); load(); loadTrash(); loadOplog(); }
+    else showLogin();
+  </script>
+</body>
+</html>

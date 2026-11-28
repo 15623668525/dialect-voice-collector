@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>方言语料采集</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <div>
+        <h1>方言语料采集</h1>
+        <p class="sub">按提示读出句子，按住说话完成录音</p>
+      </div>
+      <button class="link-btn" id="adminBtn" type="button">后台管理</button>
+    </header>
+
+    <section class="card" id="sessionCard">
+      <div class="card-head">
+        <h2>采集人信息</h2>
+        <span class="tag" id="sessionTag">未保存</span>
+      </div>
+      <div class="form-row">
+        <label>姓名 <input id="nameInput" type="text" maxlength="40" placeholder="请输入姓名" autocomplete="off"></label>
+        <label>语种 <input id="langInput" type="text" list="langOptions" maxlength="40" placeholder="如：河南话 / 郑州话" autocomplete="off"></label>
+        <datalist id="langOptions">
+          <option value="郑州话（河南·中原官话郑开片）"></option>
+          <option value="西安话（陕西·中原官话关中片）"></option>
+          <option value="河南话"></option>
+          <option value="普通话"></option>
+        </datalist>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="saveSessionBtn">保存信息</button>
+        <button class="btn ghost" id="editSessionBtn" disabled>编辑</button>
+        <span class="hint" id="sessionHint">保存后本次采集无需再次填写</span>
+      </div>
+      <p class="session-id-line" id="sessionIdLine" hidden>
+        会话 ID <code id="sessionIdText">—</code>
+        <button class="link-mini" id="copySessionBtn" type="button">复制</button>
+        <span class="hint">（由 姓名 + 语种 + 语料基线 唯一确定，换任一项即换会话）</span>
+      </p>
+    </section>
+
+  <!-- 后台同步提示条：页面内嵌，不遮挡任何操作 -->
+  <div class="sync-banner" id="syncBanner" hidden role="status" aria-live="polite">
+    <span class="sync-banner-spin" aria-hidden="true"></span>
+    <span class="sync-banner-text" id="syncBannerText">正在后台拷贝已录语料…</span>
+    <button class="sync-banner-btn" id="syncRetryBtn" type="button" hidden>重试</button>
+  </div>
+
+    <section class="card" id="corpusCard">
+      <div class="card-head">
+        <h2>待录语料 <span class="muted" id="counter">— / —</span></h2>
+        <div class="baseline-picker" id="baselinePicker">
+          <button class="baseline-trigger" id="baselineBtn" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span class="baseline-label">语料基线</span>
+            <span class="baseline-name" id="baselineName">加载中…</span>
+            <span class="baseline-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="baseline-menu" id="baselineMenu" role="listbox" hidden></div>
+        </div>
+      </div>
+      <div class="meta-row">
+        <span id="idTag" class="chip">C001</span>
+        <span id="destTag" class="chip">—</span>
+      </div>
+      <div class="text-box" id="corpusText">正在加载语料…</div>
+      <p class="hint">请按上方文字自然读出，方言口音可按提示发挥。</p>
+
+      <div class="record-zone">
+        <button class="mic-btn" id="micBtn" disabled>按住说话</button>
+        <div class="countdown" id="countdownBox" hidden>
+          <div class="countdown-fill" id="countdownFill"></div>
+        </div>
+        <p class="record-status" id="recordStatus">请先保存姓名和语种</p>
+      </div>
+
+      <div class="decision" id="decisionPanel" hidden>
+        <div class="decision-head">
+          <span>本次录音已就绪，请试听后选择</span>
+          <span class="muted" id="recordInfo"></span>
+        </div>
+        <audio id="previewAudio" controls preload="auto"></audio>
+        <div class="btn-row decision-btns">
+          <button class="btn primary" id="saveBtn">保存并继续</button>
+          <button class="btn warn" id="redoBtn">重录</button>
+          <button class="btn ghost" id="skipBtn">跳过</button>
+        </div>
+      </div>
+
+      <div class="nav-row">
+        <button class="btn tiny" id="prevBtn">← 上一条</button>
+        <span class="progress-text" id="progressText">已录 0 · 跳过 0</span>
+        <button class="btn tiny" id="nextBtn">下一条 →</button>
+      </div>
+    </section>
+
+    <section class="card done-card" id="doneCard" hidden>
+      <h2 id="doneTitle">本轮语料已全部处理</h2>
+      <p class="hint" id="doneHint">可点击右上角「后台管理」查看台账与导入语料，或返回第一条继续补录。</p>
+      <div class="btn-row">
+        <button class="btn primary" id="restartBtn">返回第一条</button>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" hidden></div>
+  </main>
+
+
+  <script src="/app.js"></script>
+</body>
+</html>

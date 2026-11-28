@@ -1,0 +1,6 @@
+# 统一使用 LF：部署脚本在 Linux 上执行，CRLF 会导致 bash 解析异常
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.wav binary
+*.mp3 binary

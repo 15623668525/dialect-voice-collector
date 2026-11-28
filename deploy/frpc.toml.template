@@ -1,0 +1,27 @@
+# frpc 配置模板 —— frpc 已在服务器 <SERVER_IP> / 内网 <LAN_IP> 上，替换 <...> 占位符
+# 前端必须 HTTPS，浏览器才允许使用麦克风。本方案由 Node 服务自身终结 TLS，frpc 只做 TCP 透传。
+# 用户确认：证书使用自签名；浏览器首次访问需手动信任。
+# 参考部署：frps = <FRP_IP>:7000，代理 corpus-collector → 公网 <PUBLIC_PORT>。
+serverAddr = "127.0.0.1"        # 若 frps 不在本机，改为 frps 实际地址（部署时以服务器上现有 frpc 配置为准）
+serverPort = 7000
+auth.method = "token"
+auth.token = "<FRP_TOKEN>"
+
+[[proxies]]
+name = "corpus-collector-https"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8443
+# frps 上对外端口；若 443 已被占用，改为其他端口，访问时需带端口（HTTPS 仍有效）
+remotePort = 443
+
+# 若 frps 配置了自定义域名且已解析到服务器，可改用 https 类型 + https2https 插件：
+# [[proxies]]
+# name = "corpus-collector-https-domain"
+# type = "https"
+# customDomains = ["<YOUR_DOMAIN>"]
+# [proxies.plugin]
+# type = "https2https"
+# localAddr = "127.0.0.1:8443"
+# crtPath = "./cert/fullchain.pem"
+# keyPath = "./cert/privkey.pem"
