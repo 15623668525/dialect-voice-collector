@@ -9,6 +9,10 @@ const MAX_SAMPLES = Math.round(TARGET_RATE * MAX_MS / 1000);
 // DEF-025：4096 采样/块在 16k 下相当于 256ms，松开时未满一块的音频会被丢弃；
 // 512 采样/块把最大丢失压到 32ms，且首尾各少丢约 1 个渲染量子的启动/收尾开销。
 const AUDIO_BUFFER_SIZE = 512;
+// V3.17 / DEF-028：手机外放续录/重录时，试听尾音经声学回路被麦克风采回（上一句或本句句尾），
+// AEC 从试听切换到采集需数百毫秒收敛。实测残留脉冲仅出现在开录前约 100ms，正式语音起点 940~1340ms。
+// 开录后丢弃前 200ms 采样可零损失消除该残留（远小于语音起点），不改变用户按住/松开的交互。
+const LEAD_IN_MS = 200;
 
 const state = {
   items: [],
@@ -42,6 +46,7 @@ const state = {
   startedAt: 0,
   timer: null,
   stopRequested: false,
+  leadInUntil: 0, // V3.17：开录后前 LEAD_IN_MS 的采样丢弃截止时刻（performance.now 时间戳）
   warmupPromise: null, // DEF-025：麦克风流预热中的 Promise，避免并发重复请求权限
 };
 
@@ -589,6 +594,9 @@ async function startHold() {
     if (state.phase !== 'requesting') return;
     attachProcessor();
     state.chunks = [];
+    // V3.17 / DEF-028：丢弃开录瞬间 200ms 的采样，避开试听尾音声学残留与 AEC 收敛期。
+    // 该窗口远早于真实语音起点（实测 940~1340ms），不会截掉用户说话。
+    state.leadInUntil = performance.now() + LEAD_IN_MS;
     state.startedAt = Date.now();
     state.durationMs = 0;
     state.phase = 'recording';
@@ -656,7 +664,10 @@ function attachProcessor() {
   if (state.processor || !state.ctx || !state.source) return;
   state.processor = state.ctx.createScriptProcessor(AUDIO_BUFFER_SIZE, 1, 1);
   state.processor.onaudioprocess = (e) => {
-    if (state.phase === 'recording') state.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    if (state.phase !== 'recording') return;
+    // V3.17 / DEF-028：前导窗内丢弃试听尾音残留，不写入 WAV。
+    if (state.leadInUntil && performance.now() < state.leadInUntil) return;
+    state.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
   };
   state.source.connect(state.processor);
   state.processor.connect(state.silentGain);
@@ -796,6 +807,7 @@ function resetPending() {
   state.blob = null;
   state.durationMs = 0;
   state.chunks = [];
+  state.leadInUntil = 0;
   state.phase = 'idle';
   state.keepDecisionSpace = false;
 }
