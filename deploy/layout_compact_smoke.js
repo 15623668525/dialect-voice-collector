@@ -1,4 +1,4 @@
-// 采集页面精简版面冒烟（V3.9 / FR-34）：六项版面与文案调整逐条断言。
+// 采集页面精简版面冒烟（V3.9 / FR-34，V3.10 / FR-35 更新会话行断言）：六项版面与文案调整逐条断言。
 // 用法：node deploy/layout_compact_smoke.js <cdpPort=9356> <base=http://127.0.0.1:18122>
 const port = process.argv[2] || '9356';
 const base = (process.argv[3] || 'http://127.0.0.1:18122').replace(/\/$/, '');
@@ -33,7 +33,10 @@ async function main() {
       saveBtn: box('#saveSessionBtn'),
       editBtn: box('#editSessionBtn'),
       sessionHint: box('#sessionHint'),
-      sessionIdLine: box('#sessionIdLine'),
+      sessionId: box('#sessionIdText'),
+      sessionName: box('#sessionHint .session-name'),
+      sessionLang: box('#sessionHint .session-lang'),
+      copyBtn: !!document.querySelector('#copySessionBtn, .session-id-line, .link-mini'),
       idTag: box('#idTag'),
       destTag: box('#destTag'),
       readHint: box('#readHint'),
@@ -42,7 +45,7 @@ async function main() {
       saveText: txt('saveSessionBtn'),
       editText: txt('editSessionBtn'),
       hintText: txt('sessionHint'),
-      idLineText: txt('sessionIdLine'),
+      idText: txt('sessionIdText'),
       readHintText: txt('readHint'),
       statusText: txt('recordStatus'),
       decisionText: dh ? dh.textContent.trim() : '',
@@ -84,11 +87,11 @@ async function main() {
   assert(s.saveText === '保存' && s.editText === '编辑', '按钮文案为「保存 / 编辑」：' + s.saveText + ' / ' + s.editText);
   assert(!s.oldBtnRow, '采集人信息卡片不再有单独按钮行');
 
-  console.log('[4] 当前会话 → 即换会话 压缩为两行');
-  assert(s.hintText === '当前会话：布局测试员 · 河南话', '会话首行只显示姓名 + 语种：' + s.hintText);
-  assert(s.idLineText.includes('换任一项即换会话') && !s.idLineText.includes('唯一确定'), '会话次行保留精简的换会话说明：' + s.idLineText);
-  assert(s.sessionHint.h <= 26 && s.sessionIdLine.h <= 26, '两行均不换行：' + s.sessionHint.h + 'px / ' + s.sessionIdLine.h + 'px');
-  assert(s.sessionIdLine.top > s.sessionHint.top && s.sessionIdLine.top - s.sessionHint.top < 30, '两行紧邻且无多余行距');
+  console.log('[4] 当前会话：姓名 / 语种 / ID 合并为一行，复制功能取消');
+  assert(s.hintText.startsWith('当前会话：布局测试员 · 河南话 · ID ') && s.idText.length >= 10, '会话行展示姓名 + 语种 + ID：' + s.hintText);
+  assert(!s.copyBtn, '会话 ID 复制按钮与旧会话行已移除');
+  assert(s.sessionHint.h <= 26, '会话信息保持单行：' + s.sessionHint.h + 'px');
+  assert(near(s.sessionId.cy, s.sessionName.cy, 6) && near(s.sessionId.cy, s.sessionLang.cy, 6), '姓名 / 语种 / ID 垂直居中同一行');
 
   console.log('[5] 朗读提示并入语料编号 / 目的地这一行');
   assert(s.readHintText === '请按下方文字自然读出，可按方言口音发挥', '提示文案已更新：' + s.readHintText);
@@ -116,7 +119,7 @@ async function main() {
   })()`);
   await sleep(600);
   const s3 = await snap();
-  assert(s3.sessionHint.h <= 26 && s3.sessionIdLine.h <= 26, '窄屏会话信息仍为两行：' + s3.sessionHint.h + 'px / ' + s3.sessionIdLine.h + 'px');
+  assert(s3.sessionHint.h <= 26, '窄屏会话信息仍为单行：' + s3.sessionHint.h + 'px');
   assert(near(s3.idTag.cy, s3.readHint.cy, 8) && s3.metaRowH <= 30, '窄屏朗读提示仍与编号同行：' + JSON.stringify({ tag: s3.idTag.cy, hint: s3.readHint.cy }));
 
   console.log('\n[通过] FR-34 采集页版面精简六项全部断言通过');

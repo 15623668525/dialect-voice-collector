@@ -164,16 +164,32 @@ function render() {
   $('editSessionBtn').disabled = !hasSession || editing;
   $('saveSessionBtn').textContent = '保存';
   $('saveSessionBtn').disabled = !!(hasSession && !editing);
-  // FR-34：会话行只放姓名 + 语种，基线已在语料卡片选择器显示，避免换行占第三行
-  const sessionLine = hasSession && !editing
-    ? `当前会话：${state.session.name} · ${state.session.language}`
-    : '保存后本次采集无需再次填写';
-  $('sessionHint').textContent = sessionLine;
-  $('sessionHint').title = hasSession && !editing && state.session.baseline_name
-    ? `${sessionLine} · ${state.session.baseline_name}` : sessionLine;
-
-  $('sessionIdLine').hidden = !hasSession;
-  if (hasSession) $('sessionIdText').textContent = state.session.id;
+  // FR-35：当前会话的姓名 / 语种 / ID 同一行展示；会话 ID 只展示、不再提供复制
+  const hint = $('sessionHint');
+  hint.textContent = '';
+  if (hasSession && !editing) {
+    const label = document.createElement('span');
+    label.className = 'hint-label';
+    label.textContent = '当前会话：';
+    const name = document.createElement('span');
+    name.className = 'session-name';
+    name.textContent = state.session.name;
+    const lang = document.createElement('span');
+    lang.className = 'session-lang';
+    lang.textContent = state.session.language;
+    const idPrefix = document.createElement('span');
+    idPrefix.className = 'id-prefix';
+    idPrefix.textContent = 'ID ';
+    const code = document.createElement('code');
+    code.id = 'sessionIdText';
+    code.textContent = state.session.id;
+    hint.append(label, name, document.createTextNode(' · '), lang, document.createTextNode(' · '), idPrefix, code);
+    hint.title = `${state.session.name} · ${state.session.language} · ${state.session.id}`
+      + (state.session.baseline_name ? ` · ${state.session.baseline_name}` : '');
+  } else {
+    hint.textContent = '保存后本次采集无需再次填写';
+    hint.title = hint.textContent;
+  }
 
   // 统一口径：四段互斥、且只统计当前基线语料，任意时刻 已录 + 同步中 + 跳过 + 待录 = 总数
   const p = countProgress();
@@ -750,16 +766,6 @@ document.addEventListener('click', (e) => {
 });
 $('saveSessionBtn').addEventListener('click', saveSessionInfo);
 $('editSessionBtn').addEventListener('click', editSession);
-$('copySessionBtn').addEventListener('click', async () => {
-  if (!state.session) return;
-  const id = state.session.id;
-  try {
-    await navigator.clipboard.writeText(id);
-    toast('会话 ID 已复制：' + id);
-  } catch (_) {
-    toast('复制失败，请手动选择：' + id);
-  }
-});
 $('micBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); startHold(); });
 window.addEventListener('pointerup', stopHold);
 window.addEventListener('pointercancel', stopHold);

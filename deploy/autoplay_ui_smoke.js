@@ -65,9 +65,9 @@ async function main() {
   const saved = JSON.parse(await evalJs("JSON.stringify({tag:document.getElementById('sessionTag').textContent.trim(),micDisabled:document.getElementById('micBtn').disabled})"));
   assert(saved.tag === '已保存' && !saved.micDisabled, '会话已保存且麦克风可用：' + JSON.stringify(saved));
 
-  console.log('[2] 合成事件按住说话 1.2 秒后松开');
+  console.log('[2] 合成事件按住说话 2 秒后松开');
   await evalJs("document.getElementById('micBtn').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))");
-  await sleep(1200);
+  await sleep(2000);
   const recording = await evalJs("document.getElementById('countdownBox').hidden ? 'idle' : 'recording'");
   assert(recording === 'recording', '松开前处于录音中：' + recording);
   await evalJs("window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))");
@@ -91,7 +91,7 @@ async function main() {
   await sleep(200);
   const a3 = await audioState();
   console.log('  render 后：', JSON.stringify(a3));
-  assert(!a3.paused && a3.ct >= a2.ct, '再次 render 未打断自动播放');
+  assert((!a3.paused && a3.ct >= a2.ct) || (a3.src === a2.src && a3.ct >= (a3.dur || 0) - 0.05), '再次 render 未打断自动播放（短音频自然播完也视为未打断）');
 
   console.log('[5] 点「重录」后播放停止');
   await evalJs("document.getElementById('redoBtn').click()");

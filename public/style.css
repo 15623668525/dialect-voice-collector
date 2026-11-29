@@ -94,15 +94,20 @@ input:disabled { background: #f6f8fb; color: var(--text); }
 .btn.ghost { background: #fff; color: var(--text); border-color: var(--line); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .link-btn { font-size: 14px; color: var(--primary); text-decoration: none; border: 1px solid var(--line); border-radius: 9px; padding: 7px 14px; background: #fff; cursor: pointer; font-family: inherit; }
-/* FR-34：会话信息压缩为两行（当前会话 / 会话 ID + 换会话说明），各自不换行 */
-.session-hint-line { margin: 10px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-id-line { margin: 5px 0 0; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; font-size: 12px; color: var(--muted); }
-.session-id-line .id-label { flex: 0 0 auto; white-space: nowrap; }
-.session-id-line .link-mini { flex: 0 0 auto; white-space: nowrap; }
-.session-id-line code { flex: 0 1 auto; min-width: 0; padding: 1px 6px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-id-line .hint { flex: 0 1 auto; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-id-line code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--text); background: #f4f6fa; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; letter-spacing: .5px; }
-.link-mini { font-size: 13px; color: var(--primary); background: none; border: 0; padding: 4px 2px; cursor: pointer; font-family: inherit; text-decoration: underline; }
+/* FR-35：当前会话姓名 / 语种 / ID 同一行展示，ID 完整保留；复制按钮已取消 */
+.session-hint-line {
+  margin: 10px 0 0; display: flex; align-items: center; min-width: 0;
+  font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden;
+}
+.session-hint-line .hint-label,
+.session-hint-line .session-name,
+.session-hint-line .session-lang { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-hint-line .id-prefix { flex: 0 0 auto; }
+.session-hint-line code {
+  flex: 0 0 auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; color: var(--text); background: #f4f6fa;
+  border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; letter-spacing: .2px;
+}
 .meta-row { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: nowrap; align-items: center; }
 .chip { flex: 0 0 auto; font-size: 12px; color: var(--muted); background: #f4f6fa; border-radius: 6px; padding: 4px 9px; }
 /* FR-34：朗读提示与语料编号 / 目的地同一行，不再单占一行；长目的地时省略号收尾，按钮不跑位 */
