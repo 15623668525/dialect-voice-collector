@@ -137,6 +137,11 @@ input:disabled { background: #f6f8fb; color: var(--text); }
    特异性高于全局 [hidden]{display:none!important}，仅覆盖 .decision 该类；hidden 语义不变，状态判断仍可靠。 */
 .decision.decision-placeholder[hidden] { display: block !important; visibility: hidden; pointer-events: none; }
 .decision-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 10px; flex-wrap: wrap; }
+/* FR-37：试听条上方常驻显示“本条录音”对应的语料，便于排查误播上一条。 */
+.preview-corpus { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12px; min-width: 0; }
+.preview-corpus .preview-label { color: var(--muted); flex: 0 0 auto; }
+.preview-corpus .chip { flex: 0 0 auto; }
+.preview-corpus .preview-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .decision audio { width: 100%; }
 .decision-btns .btn { flex: 1 1 100px; }
 .nav-row { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }

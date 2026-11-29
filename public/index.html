@@ -77,6 +77,11 @@
           <span>自动播放当前录音，不满意可以重录或跳过</span>
           <span class="muted" id="recordInfo"></span>
         </div>
+        <div class="preview-corpus" id="previewCorpusBox" hidden>
+          <span class="preview-label">录音对应语料</span>
+          <code class="chip" id="previewCorpusId"></code>
+          <span class="preview-text" id="previewCorpusText"></span>
+        </div>
         <audio id="previewAudio" controls preload="auto"></audio>
         <div class="btn-row decision-btns">
           <button class="btn warn" id="redoBtn">重录</button>

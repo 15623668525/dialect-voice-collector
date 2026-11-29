@@ -21,6 +21,7 @@ const state = {
   skipped: new Set(),
   phase: 'idle', // idle | requesting | recording | pending | saving（按下麦克风时保存上一条）
   keepDecisionSpace: false, // FR-33：续录按住期间保留决策区占位，避免按钮因页面缩短而下移
+  holdPointerId: null, // DEF-026：只有发起本次录音的指针松开才结束录音，避免其它点击误停
   syncRunning: false, // 后台正在拷贝其它基线的已录语料（不阻塞录音）
   syncingIds: new Set(), // 正在后台同步的语料 ID：待录统计立即排除，避免重复录
   syncTotal: 0,
@@ -29,6 +30,8 @@ const state = {
   blob: null,
   durationMs: 0,
   previewUrl: '',
+  previewCorpusId: '', // FR-37：当前试听录音对应的语料 ID（与下一句预览解耦）
+  previewText: '', // FR-37：当前试听录音对应的语料 text，便于排查“播放上一条”
   ctx: null,
   stream: null,
   source: null,
@@ -218,6 +221,16 @@ function render() {
   else if (itemSyncing) mic.textContent = '该条正在后台同步';
   else mic.textContent = hasSession ? '按住说话' : '请先保存信息';
 
+  // FR-37：试听条上方固定展示“刚录这条”对应的语料文本，不随下一句预览切换。
+  const previewing = state.phase === 'pending' || state.phase === 'saving';
+  $('previewCorpusBox').hidden = !previewing;
+  $('previewCorpusText').textContent = previewing ? (state.previewText || '（未获取到语料文本）') : '';
+  $('previewCorpusId').textContent = previewing ? (state.previewCorpusId || '') : '';
+  // DEF-027：只要预览 Blob 变化就同步 audio.src，不再依赖 pending 分支；
+  // 避免 render 提前返回（如无待录项）时 audio 仍指向上一条已撤销的 Blob。
+  const audio = $('previewAudio');
+  if (audio && state.previewUrl && audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
+
   $('corpusCard').hidden = !item;
   $('doneCard').hidden = !!item;
   if (!item) {
@@ -243,10 +256,6 @@ function render() {
   $('decisionPanel').classList.toggle('decision-placeholder', decisionPlaceholder);
   if (state.phase === 'pending') {
     $('recordInfo').textContent = `${(state.durationMs / 1000).toFixed(1)} 秒 · WAV`;
-    // 只在 src 真正变化时赋值：后台同步完成等场景会再次 render，
-    // 无条件重设 src 会把正在自动播放的录音打断并从头开始。
-    const audio = $('previewAudio');
-    if (audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
   }
   $('countdownBox').hidden = state.phase !== 'recording';
   $('recordStatus').classList.toggle('blocked', itemSyncing && state.phase !== 'pending');
@@ -530,6 +539,13 @@ function encodeWav(chunks, sourceRate) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+function clearHoldPointer() {
+  if (state.holdPointerId !== null) {
+    try { $('micBtn').releasePointerCapture(state.holdPointerId); } catch (_) {}
+  }
+  state.holdPointerId = null;
+}
+
 async function startHold() {
   // FR-31：待确认态再次按住麦克风 = 「保存并继续」——先落盘当前录音，切到下一条后立即开录
   if (state.phase === 'pending') {
@@ -539,19 +555,21 @@ async function startHold() {
     stopPreview();
     render();
     const ok = await saveRecord();
-    if (!ok) { state.keepDecisionSpace = false; state.phase = 'pending'; render(); return; }
+    if (!ok) { state.keepDecisionSpace = false; state.phase = 'pending'; clearHoldPointer(); render(); return; }
     // saveRecord() 内部会 resetPending()（含清空占位标记），续录仍在进行，需重新置位
     state.keepDecisionSpace = true;
-    if (!currentItem()) { state.keepDecisionSpace = false; render(); toast('本轮语料已全部处理'); return; }
+    if (!currentItem()) { state.keepDecisionSpace = false; clearHoldPointer(); render(); toast('本轮语料已全部处理'); return; }
   }
   const cur = currentItem();
-  if (!cur) return toast('本轮语料已全部处理');
-  if (state.syncingIds.has(cur.id)) return toast('该条正在后台同步，无需重录；可先录其它语料');
-  if (state.phase !== 'idle' || !state.session) return;
+  if (!cur) { clearHoldPointer(); return toast('本轮语料已全部处理'); }
+  if (state.syncingIds.has(cur.id)) { clearHoldPointer(); return toast('该条正在后台同步，无需重录；可先录其它语料'); }
+  if (state.phase !== 'idle' || !state.session) { clearHoldPointer(); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    clearHoldPointer();
     return toast('当前环境不支持录音；公网访问必须使用 HTTPS');
   }
   if (location.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+    clearHoldPointer();
     return toast('浏览器仅在 HTTPS 或 localhost 下允许麦克风，请切换 HTTPS 访问');
   }
   state.phase = 'requesting';
@@ -573,9 +591,17 @@ async function startHold() {
       if (state.durationMs >= MAX_MS) { stopHold(); return; }
       updateCountdown();
     }, 200);
-    if (state.stopRequested) stopHold();
+    // DEF-026：若在保存/准备阶段就已松手，视为取消本次续录，不再产生 <100ms 的空录音提示。
+    if (state.stopRequested) {
+      state.stopRequested = false;
+      state.keepDecisionSpace = false;
+      clearHoldPointer();
+      state.phase = 'idle';
+      render();
+    }
   } catch (err) {
     detachProcessor();
+    clearHoldPointer();
     state.phase = 'idle';
     render();
     toast('无法使用麦克风：' + (err.message || '请检查浏览器权限'));
@@ -659,6 +685,7 @@ function cleanupAudio() {
 function stopHold() {
   if (state.phase === 'requesting' || state.phase === 'saving') { state.stopRequested = true; return; }
   if (state.phase !== 'recording') return;
+  clearHoldPointer();
   state.durationMs = Math.min(Date.now() - state.startedAt, MAX_MS);
   clearInterval(state.timer); state.timer = null;
   // DEF-025：只摘掉采集 Processor，保留已预热的麦克风流与 AudioContext，
@@ -670,6 +697,9 @@ function stopHold() {
     toast('录音时间过短，请重新按住说话');
     return;
   }
+  const justRecorded = currentItem();
+  state.previewCorpusId = justRecorded ? justRecorded.id : '';
+  state.previewText = justRecorded ? justRecorded.text : '';
   state.blob = encodeWav(state.chunks, state.sourceRate || TARGET_RATE);
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = URL.createObjectURL(state.blob);
@@ -686,6 +716,8 @@ function playPreview() {
   const audio = $('previewAudio');
   if (!audio || !state.previewUrl) return;
   try {
+    // DEF-027：播放前再确认 src 指向本次 Blob，避免任何 render 分支漏同步时放到上一条。
+    if (audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
     audio.currentTime = 0;
     const p = audio.play();
     if (p && typeof p.catch === 'function') p.catch(() => { /* 被浏览器拦截时保留手动播放控件 */ });
@@ -750,6 +782,8 @@ function resetPending() {
   stopPreview();
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = '';
+  state.previewCorpusId = '';
+  state.previewText = '';
   state.blob = null;
   state.durationMs = 0;
   state.chunks = [];
@@ -828,9 +862,24 @@ document.addEventListener('click', (e) => {
 });
 $('saveSessionBtn').addEventListener('click', saveSessionInfo);
 $('editSessionBtn').addEventListener('click', editSession);
-$('micBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); startHold(); });
-window.addEventListener('pointerup', stopHold);
-window.addEventListener('pointercancel', stopHold);
+// DEF-026：只让发起本次录音的那个指针结束录音；其它点击/多指触摸不再误停。
+$('micBtn').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (state.holdPointerId !== null) return;
+  if (state.phase !== 'idle' && state.phase !== 'pending') return;
+  state.holdPointerId = e.pointerId;
+  try { $('micBtn').setPointerCapture(e.pointerId); } catch (_) {}
+  startHold();
+});
+const onHoldRelease = (e) => {
+  if (state.holdPointerId === null || e.pointerId !== state.holdPointerId) return;
+  clearHoldPointer();
+  stopHold();
+};
+window.addEventListener('pointerup', onHoldRelease);
+window.addEventListener('pointercancel', onHoldRelease);
+// 手机长按麦克风不要弹出系统菜单（菜单会触发 pointercancel，表现为“按不住”）。
+$('micBtn').addEventListener('contextmenu', (e) => e.preventDefault());
 $('redoBtn').addEventListener('click', () => {
   if (state.phase === 'saving') return toast('正在保存，请稍候');
   redoRecord();
