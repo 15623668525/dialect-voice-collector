@@ -54,6 +54,9 @@ async function main() {
 
   console.log('[1] 保存会话并检查服务端会话 ID');
   await goto(base + '/');
+  // 连续跑多个 CDP 冒烟时 localStorage 可能残留上次会话，先清空再重载，确保从未保存态开始
+  await ev("localStorage.removeItem('corpus_collector_session'); localStorage.removeItem('corpus_collector_baseline'); location.reload();");
+  await sleep(1200);
   const before = await snap();
   assert(before.hintText === '保存后本次采集无需再次填写' && before.codeCount === 0, '未保存时只显示默认引导文案');
   assert(!before.copyBtn && !before.oldLine && !before.oldMini, '页面已无会话 ID 复制按钮及旧会话行');

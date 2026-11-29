@@ -6,6 +6,9 @@ const BASELINE_KEY = 'corpus_collector_baseline';
 const TARGET_RATE = 16000;
 const MAX_MS = 5000; // 按住说话最长 5 秒，仅保留 5 秒内的声音
 const MAX_SAMPLES = Math.round(TARGET_RATE * MAX_MS / 1000);
+// DEF-025：4096 采样/块在 16k 下相当于 256ms，松开时未满一块的音频会被丢弃；
+// 512 采样/块把最大丢失压到 32ms，且首尾各少丢约 1 个渲染量子的启动/收尾开销。
+const AUDIO_BUFFER_SIZE = 512;
 
 const state = {
   items: [],
@@ -36,6 +39,7 @@ const state = {
   startedAt: 0,
   timer: null,
   stopRequested: false,
+  warmupPromise: null, // DEF-025：麦克风流预热中的 Promise，避免并发重复请求权限
 };
 
 let toastTimer = null;
@@ -462,6 +466,8 @@ async function saveSessionInfo() {
 
     // 预检 + 后台拷贝：不阻塞录入，待录语料在预检后即时重算
     startBackgroundSync();
+    // DEF-025：用户已确认采集信息，提前打开麦克风，首次按住无需等待设备初始化
+    ensureAudioStream().catch(() => {});
   } catch (err) {
     toast('保存失败：' + err.message);
   }
@@ -552,26 +558,12 @@ async function startHold() {
   state.stopRequested = false;
   render();
   try {
-    state.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
-    });
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    try { state.ctx = new AudioCtx({ sampleRate: TARGET_RATE }); }
-    catch (_) { state.ctx = new AudioCtx(); }
-    await state.ctx.resume();
-    state.sourceRate = state.ctx.sampleRate || TARGET_RATE;
-    state.source = state.ctx.createMediaStreamSource(state.stream);
-    state.processor = state.ctx.createScriptProcessor(4096, 1, 1);
+    // DEF-025：麦克风 / AudioContext 在会话就绪后已预热，这里通常同步返回，
+    // 用户一按下就开始收样本，不再把设备初始化时间算进录音却丢掉这段声音。
+    if (!await ensureAudioStream()) throw new Error('麦克风未就绪');
+    if (state.phase !== 'requesting') return;
+    attachProcessor();
     state.chunks = [];
-    state.processor.onaudioprocess = (e) => {
-      state.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    };
-    state.silentGain = state.ctx.createGain();
-    state.silentGain.gain.value = 0;
-    state.source.connect(state.processor);
-    state.processor.connect(state.silentGain);
-    state.silentGain.connect(state.ctx.destination);
-
     state.startedAt = Date.now();
     state.durationMs = 0;
     state.phase = 'recording';
@@ -583,11 +575,74 @@ async function startHold() {
     }, 200);
     if (state.stopRequested) stopHold();
   } catch (err) {
-    cleanupAudio();
+    detachProcessor();
     state.phase = 'idle';
     render();
     toast('无法使用麦克风：' + (err.message || '请检查浏览器权限'));
   }
+}
+
+/* DEF-025：麦克风流与 AudioContext 预热常驻，Processor 每次录音临时挂载。
+   getUserMedia / ctx.resume() 首次可能耗时数百毫秒，放到按住之前完成，
+   避免用户已经开始说话、采集却还没开始（头部被截）。 */
+async function ensureAudioStream() {
+  if (state.stream && state.ctx) {
+    // 标签页切到后台时浏览器可能自动 suspend，先尝试恢复，避免重复打开麦克风
+    if (state.ctx.state !== 'running') { try { await state.ctx.resume(); } catch (_) {} }
+    if (state.ctx.state === 'running') return true;
+  }
+  if (state.warmupPromise) return state.warmupPromise;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+  const task = (async () => {
+    try {
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+      });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      try { state.ctx = new AudioCtx({ sampleRate: TARGET_RATE }); }
+      catch (_) { state.ctx = new AudioCtx(); }
+      await state.ctx.resume();
+      state.sourceRate = state.ctx.sampleRate || TARGET_RATE;
+      state.source = state.ctx.createMediaStreamSource(state.stream);
+      state.silentGain = state.ctx.createGain();
+      state.silentGain.gain.value = 0;
+      state.silentGain.connect(state.ctx.destination);
+      return true;
+    } catch (err) {
+      cleanupAudio();
+      throw err;
+    }
+  })();
+  state.warmupPromise = task;
+  try { return await task; } finally { if (state.warmupPromise === task) state.warmupPromise = null; }
+}
+
+function attachProcessor() {
+  if (state.processor || !state.ctx || !state.source) return;
+  state.processor = state.ctx.createScriptProcessor(AUDIO_BUFFER_SIZE, 1, 1);
+  state.processor.onaudioprocess = (e) => {
+    if (state.phase === 'recording') state.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  };
+  state.source.connect(state.processor);
+  state.processor.connect(state.silentGain);
+}
+
+function detachProcessor() {
+  try { if (state.processor) state.processor.onaudioprocess = null; } catch (_) {}
+  try { if (state.source && state.processor) state.source.disconnect(state.processor); } catch (_) {}
+  try { if (state.processor) state.processor.disconnect(); } catch (_) {}
+  state.processor = null;
+}
+
+// 仅在异常 / 页面离开时真正释放设备；正常录完一次只摘掉 Processor，保留预热的流供下次立即开录
+function cleanupAudio() {
+  clearInterval(state.timer); state.timer = null;
+  detachProcessor();
+  try { if (state.source) state.source.disconnect(); } catch (_) {}
+  try { if (state.silentGain) state.silentGain.disconnect(); } catch (_) {}
+  try { if (state.stream) state.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+  try { if (state.ctx) state.ctx.close(); } catch (_) {}
+  state.source = state.silentGain = state.stream = state.ctx = null;
 }
 
 function cleanupAudio() {
@@ -605,7 +660,10 @@ function stopHold() {
   if (state.phase === 'requesting' || state.phase === 'saving') { state.stopRequested = true; return; }
   if (state.phase !== 'recording') return;
   state.durationMs = Math.min(Date.now() - state.startedAt, MAX_MS);
-  cleanupAudio();
+  clearInterval(state.timer); state.timer = null;
+  // DEF-025：只摘掉采集 Processor，保留已预热的麦克风流与 AudioContext，
+  // 下次按住不再等待 getUserMedia / resume；彻底释放交给 cleanupAudio（异常 / 离开页面）。
+  detachProcessor();
   if (!state.chunks.length || state.durationMs < 100) {
     state.phase = 'idle';
     render();
@@ -742,7 +800,11 @@ async function init() {
   } catch (_) { localStorage.removeItem(STORAGE_KEY); state.session = null; }
 
   // 4. 进入会话即检查其它语料基线已录的相同语料；预检后立即重算待录，拷贝在后台进行
-  if (state.session) startBackgroundSync();
+  if (state.session) {
+    startBackgroundSync();
+    // DEF-025：恢复的会话通常已获得麦克风权限，静默预热，按住即可开录
+    ensureAudioStream().catch(() => {});
+  }
   const next = nextUnprocessed(0);
   state.index = next >= 0 ? next : state.items.length;
   render();
@@ -786,5 +848,8 @@ $('nextBtn').addEventListener('click', () => {
   if (state.index + 1 < state.items.length) { state.index++; render(); }
 });
 $('restartBtn').addEventListener('click', () => { state.index = 0; render(); });
+
+// DEF-025：预热流在页面离开时释放，避免麦克风指示灯常亮
+window.addEventListener('pagehide', cleanupAudio);
 
 init();
