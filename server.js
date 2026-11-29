@@ -12,20 +12,80 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = __dirname;
+
+/* ---------- 数据路径配置（FR-29 / V3.4） ----------
+ * 配置文件固定在项目根，不随数据目录迁移走，避免「把配置自身搬走」的鸡生蛋问题。
+ * data_root 为空表示使用项目内的 data/ 与 recordings/（向后兼容既有部署）。
+ */
+const DATAPATH_CONFIG = path.join(ROOT, 'datapath.json');
+const DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024; // 默认配额 1G
+const DEFAULT_WARN_RATIO = 80;                  // 默认报警比例 80%
+
 const DIRS = {
-  data: path.join(ROOT, 'data'),
+  data: '',
   public: path.join(ROOT, 'public'),
-  recordings: path.join(ROOT, 'recordings'),
+  recordings: '',
   cert: path.join(ROOT, 'cert'),
 };
 const FILES = {
-  corpus: path.join(DIRS.data, 'corpus.json'),
-  baselines: path.join(DIRS.data, 'baselines.json'),
-  sessions: path.join(DIRS.data, 'sessions.json'),
-  ledger: path.join(DIRS.data, 'ledger.jsonl'),
-  trash: path.join(DIRS.data, 'trash.jsonl'),
-  oplog: path.join(DIRS.data, 'oplog.jsonl'),
+  corpus: '', baselines: '', sessions: '', ledger: '', trash: '', oplog: '',
 };
+
+// 当前数据根：相对 ROOT 的项目内目录（兼容）或用户配置的绝对路径
+let dataRoot = '';
+let quotaBytes = DEFAULT_QUOTA_BYTES;
+let warnRatio = DEFAULT_WARN_RATIO;
+
+function readDataPathConfig() {
+  let cfg = {};
+  try {
+    if (fs.existsSync(DATAPATH_CONFIG)) cfg = JSON.parse(fs.readFileSync(DATAPATH_CONFIG, 'utf8')) || {};
+  } catch (err) {
+    console.error('[ERROR] datapath.json 解析失败，使用默认配置:', err.message);
+  }
+  dataRoot = typeof cfg.data_root === 'string' && cfg.data_root.trim() ? cfg.data_root.trim() : '';
+  quotaBytes = Number(cfg.quota_bytes) > 0 ? Number(cfg.quota_bytes) : DEFAULT_QUOTA_BYTES;
+  warnRatio = Number(cfg.warn_ratio) > 0 && Number(cfg.warn_ratio) <= 100 ? Number(cfg.warn_ratio) : DEFAULT_WARN_RATIO;
+  applyDataPaths();
+}
+
+function applyDataPaths() {
+  const base = dataRoot ? path.resolve(dataRoot) : ROOT;
+  DIRS.data = dataRoot ? base : path.join(ROOT, 'data');
+  DIRS.recordings = dataRoot ? path.join(base, 'recordings') : path.join(ROOT, 'recordings');
+  FILES.corpus = path.join(DIRS.data, 'corpus.json');
+  FILES.baselines = path.join(DIRS.data, 'baselines.json');
+  FILES.sessions = path.join(DIRS.data, 'sessions.json');
+  FILES.ledger = path.join(DIRS.data, 'ledger.jsonl');
+  FILES.trash = path.join(DIRS.data, 'trash.jsonl');
+  FILES.oplog = path.join(DIRS.data, 'oplog.jsonl');
+}
+
+function saveDataPathConfig() {
+  const cfg = {
+    data_root: dataRoot,
+    quota_bytes: quotaBytes,
+    warn_ratio: warnRatio,
+    updated_at: nowIsoSafe(),
+  };
+  const tmp = DATAPATH_CONFIG + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8');
+  fs.renameSync(tmp, DATAPATH_CONFIG);
+  return cfg;
+}
+
+// nowIso 定义在下方，这里给配置写入用的安全别名
+function nowIsoSafe() { return new Date().toISOString(); }
+
+// wav 相对路径解析：统一基准，避免散落的 path.resolve(ROOT, ...)
+function resolveWav(rel) {
+  if (!rel) return '';
+  const base = dataRoot ? path.resolve(dataRoot) : ROOT;
+  return path.resolve(base, String(rel));
+}
+
+readDataPathConfig();
+
 const PORT = Number(process.env.PORT || (process.env.HTTPS_CERT ? 8443 : 8080));
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 // 后台管理账号密码：默认均为 admin，可通过环境变量覆盖
@@ -42,6 +102,11 @@ function issueAdminToken() {
 
 for (const dir of Object.values(DIRS)) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
+// 配置路径下若无语料基线文件，从项目内置示例兜底（防止手改 datapath.json 指向空目录后启动崩溃）
+if (!fs.existsSync(FILES.corpus)) {
+  const builtin = path.join(ROOT, 'data', 'corpus.json');
+  if (fs.existsSync(builtin)) fs.copyFileSync(builtin, FILES.corpus);
 }
 if (!fs.existsSync(FILES.sessions)) fs.writeFileSync(FILES.sessions, '{}', 'utf8');
 if (!fs.existsSync(FILES.ledger)) fs.writeFileSync(FILES.ledger, '', 'utf8');
@@ -162,7 +227,7 @@ function writeSessions(sessions) {
 
 /* ---------- 会话身份：用户 + 语种 + 语料基线 → 唯一会话 ID ---------- */
 
-// 归一化：去首尾空白、压缩内部空白、统一小写（"张三 " 与 "张三"、"河南话" 与 " 河南话" 视为同一人）
+// 归一化：去首尾空白、压缩内部空白、统一小写（"韩 " 与 "测试员"、"河南话" 与 " 河南话" 视为同一人）
 function normSessionPart(value) {
   return String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -276,7 +341,7 @@ function buildSyncPlan(session, sessions, ledgerRows) {
     if (!src) continue;
     if (skipped.has(cid)) { preserved.push(cid); continue; } // 用户主动跳过的不覆盖
     const wavFile = String(src.record.wav_file || '');
-    const full = wavFile ? path.resolve(ROOT, wavFile) : '';
+    const full = resolveWav(wavFile);
     const wavExists = !!full && full.startsWith(DIRS.recordings + path.sep) && fs.existsSync(full);
     const plan = {
       corpus_id: cid,
@@ -314,7 +379,7 @@ function applySyncPlan(session, plan) {
   for (const it of plan.items) {
     if (doneNow.has(it.corpus_id)) { skippedAlready.push(it.corpus_id); continue; }
     const item = corpusById.get(it.corpus_id);
-    const srcFull = it.wav_file ? path.resolve(ROOT, it.wav_file) : '';
+    const srcFull = resolveWav(it.wav_file);
     if (!item || !srcFull.startsWith(DIRS.recordings + path.sep) || !fs.existsSync(srcFull)) {
       failed.push({ corpus_id: it.corpus_id, reason: '源录音文件不存在' });
       continue;
@@ -322,12 +387,12 @@ function applySyncPlan(session, plan) {
     const recordId = newId('R');
     const relWav = path.join('recordings', session.id, recordId + '_' + it.corpus_id + '.wav');
     try {
-      fs.copyFileSync(srcFull, path.join(ROOT, relWav));
+      fs.copyFileSync(srcFull, resolveWav(relWav));
     } catch (err) {
       failed.push({ corpus_id: it.corpus_id, reason: '拷贝失败：' + err.message });
       continue;
     }
-    const size = fs.statSync(path.join(ROOT, relWav)).size;
+    const size = fs.statSync(resolveWav(relWav)).size;
     const entry = {
       type: 'record',
       record_id: recordId,
@@ -343,7 +408,7 @@ function applySyncPlan(session, plan) {
       wav_file: relWav.replace(/\\/g, '/'),
       size_bytes: size,
       duration_ms: it.duration_ms,
-      sha256: it.sha256 || crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, relWav))).digest('hex'),
+      sha256: it.sha256 || crypto.createHash('sha256').update(fs.readFileSync(resolveWav(relWav))).digest('hex'),
       synced: true,
       synced_from: {
         session_id: it.from_session_id,
@@ -432,6 +497,8 @@ const OP_TEXT = {
   delete: '删除',
   restore: '恢复',
   purge: '彻底删除',
+  datapath: '数据路径',
+  storage: '存储告警',
 };
 
 // 操作日志：生成 / 删除（移入回收站）/ 恢复 / 彻底删除
@@ -455,6 +522,159 @@ function appendOpLog(action, entry) {
   appendJsonLine(FILES.oplog, log);
   console.log('[OPLOG]', action, log.corpus_id, log.record_id);
   return log;
+}
+
+/* ---------- 数据路径归集：迁移、占用统计（FR-29 / V3.4） ---------- */
+
+// 递归统计目录：返回 { bytes, files }。损坏/不可读的条目跳过，不影响整体统计。
+function statTree(dir) {
+  let bytes = 0;
+  let files = 0;
+  let skipped = 0;
+  if (!fs.existsSync(dir)) return { bytes, files, skipped };
+  const walk = (cur, depth) => {
+    if (depth > 24) return;
+    let names;
+    try { names = fs.readdirSync(cur, { withFileTypes: true }); }
+    catch (_) { skipped += 1; return; }
+    for (const ent of names) {
+      const full = path.join(cur, ent.name);
+      try {
+        if (ent.isDirectory()) walk(full, depth + 1);
+        else if (ent.isFile()) { bytes += fs.statSync(full).size; files += 1; }
+      } catch (_) { skipped += 1; }
+    }
+  };
+  walk(dir, 0);
+  return { bytes, files, skipped };
+}
+
+// 各类数据文件的占用明细（语料基线 / 台账 / 音频 / 操作日志 / 其它）
+function storageBreakdown() {
+  const dataStat = statTree(DIRS.data);
+  const recStat = statTree(DIRS.recordings);
+  const sizeOf = (f) => { try { return fs.statSync(f).size; } catch (_) { return 0; } };
+  const corpusBytes = sizeOf(FILES.corpus) + sizeOf(FILES.baselines) + sizeOf(FILES.sessions);
+  const ledgerBytes = sizeOf(FILES.ledger) + sizeOf(FILES.trash);
+  const oplogBytes = sizeOf(FILES.oplog);
+  return {
+    corpus: corpusBytes,        // 语料基线 + 会话
+    ledger: ledgerBytes,        // 台账 + 回收站
+    recordings: recStat.bytes,  // 音频文件
+    oplog: oplogBytes,          // 操作日志
+    other: Math.max(0, dataStat.bytes - corpusBytes - ledgerBytes - oplogBytes),
+    total: dataStat.bytes + recStat.bytes,
+    wav_count: recStat.files,
+    data_files: dataStat.files,
+    skipped: dataStat.skipped + recStat.skipped,
+  };
+}
+
+function dataPathInfo() {
+  const bd = storageBreakdown();
+  const ratio = quotaBytes > 0 ? (bd.total / quotaBytes * 100) : 0;
+  return {
+    ok: true,
+    data_root: dataRoot || path.join(ROOT, 'data'),
+    is_custom: !!dataRoot,
+    project_root: ROOT,
+    quota_bytes: quotaBytes,
+    warn_ratio: warnRatio,
+    used_bytes: bd.total,
+    used_ratio: Math.round(ratio * 100) / 100,
+    over_warn: ratio >= warnRatio,
+    breakdown: {
+      corpus: bd.corpus,
+      ledger: bd.ledger,
+      recordings: bd.recordings,
+      oplog: bd.oplog,
+      other: bd.other,
+      wav_count: bd.wav_count,
+      data_files: bd.data_files,
+    },
+  };
+}
+
+// 递归复制目录（只复制文件，保留相对结构；目标已存在的同名文件会被覆盖）
+function copyTree(src, dest) {
+  let copied = 0;
+  let bytes = 0;
+  if (!fs.existsSync(src)) return { copied, bytes };
+  fs.mkdirSync(dest, { recursive: true });
+  const walk = (cur, rel, depth) => {
+    if (depth > 24) return;
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      const full = path.join(cur, ent.name);
+      const out = path.join(dest, rel, ent.name);
+      if (ent.isDirectory()) walk(full, path.join(rel, ent.name), depth + 1);
+      else if (ent.isFile()) {
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.copyFileSync(full, out);
+        copied += 1;
+        bytes += fs.statSync(out).size;
+      }
+    }
+  };
+  walk(src, '', 0);
+  return { copied, bytes };
+}
+
+/**
+ * 迁移数据到新路径（FR-29）：先复制到目标，校验数据包完整，再切换配置。
+ * 原目录保留不删除（作为备份），绝不覆盖已有且不同的目标数据，除非 allowOverwrite。
+ * 返回迁移摘要；失败时抛错，调用方不得切换 dataRoot。
+ */
+function migrateData(targetRoot) {
+  const target = path.resolve(targetRoot);
+  if (target === ROOT || target === path.dirname(ROOT)) throw new Error('目标路径不能是项目根目录或其父目录');
+  if (target === path.resolve(DIRS.data)) throw new Error('目标路径与当前数据目录相同，无需迁移');
+
+  // 目标不能位于当前数据目录或 recordings 目录内部（否则递归复制自身）
+  const inside = (child, parent) => child === parent || child.startsWith(parent + path.sep);
+  if (inside(target, path.resolve(DIRS.data)) || inside(target, path.resolve(DIRS.recordings))) {
+    throw new Error('目标路径不能位于现有数据目录内部');
+  }
+
+  // 若目标已有数据文件且非空，要求显式覆盖
+  const dataNames = ['corpus.json', 'baselines.json', 'sessions.json', 'ledger.jsonl', 'trash.jsonl', 'oplog.jsonl'];
+  const existing = dataNames.filter((n) => fs.existsSync(path.join(target, n)));
+  if (existing.length) throw new Error('目标目录已存在数据文件（' + existing.join('、') + '），为避免覆盖请选择空目录');
+
+  fs.mkdirSync(target, { recursive: true });
+  fs.mkdirSync(path.join(target, 'recordings'), { recursive: true });
+
+  // 1) 复制数据文件
+  let dataFiles = 0;
+  for (const name of dataNames) {
+    const src = path.join(DIRS.data, name);
+    if (fs.existsSync(src)) { fs.copyFileSync(src, path.join(target, name)); dataFiles += 1; }
+  }
+  // 2) 复制音频目录
+  const rec = copyTree(DIRS.recordings, path.join(target, 'recordings'));
+
+  // 3) 校验：关键文件 corpus.json 必须存在；wav 数量一致
+  if (!fs.existsSync(path.join(target, 'corpus.json'))) throw new Error('迁移后缺少 corpus.json，已中止');
+  const srcWav = statTree(DIRS.recordings).files;
+  const dstWav = statTree(path.join(target, 'recordings')).files;
+  if (srcWav !== dstWav) throw new Error(`音频文件数不一致（源 ${srcWav} / 目标 ${dstWav}），已中止`);
+
+  // 4) 切换配置与路径（此时数据已在目标就绪）
+  const from = dataRoot || path.join(ROOT, 'data');
+  dataRoot = target;
+  applyDataPaths();
+  // 内存中的 corpus 指向同一份内容（新路径已复制），无需重新加载，但保险起见刷新
+  try { corpus = JSON.parse(fs.readFileSync(FILES.corpus, 'utf8')); corpusById = new Map(corpus.map((it) => [it.id, it])); } catch (_) {}
+  saveDataPathConfig();
+
+  appendOpLog('datapath', {
+    detail: `数据归集：从 ${from} 迁移到 ${target}（数据文件 ${dataFiles} 个，音频 ${dstWav} 个，原目录已保留）`,
+  });
+  console.log('[DATAPATH] migrated', from, '->', target, 'data', dataFiles, 'wav', dstWav);
+
+  return {
+    from, to: target, data_files: dataFiles, wav_files: dstWav,
+    bytes: statTree(target).bytes, kept_source: true,
+  };
 }
 
 // 删除台账条目 → 移入回收站（保留 wav，支持恢复），并记录操作日志
@@ -512,7 +732,7 @@ function purgeFromTrash(trashId) {
   let wavDeleted = false;
   const item = target.item;
   if (item.type === 'record' && item.wav_file) {
-    const full = path.resolve(ROOT, String(item.wav_file));
+    const full = resolveWav(item.wav_file);
     const recordingsRoot = DIRS.recordings + path.sep;
     if (full.startsWith(recordingsRoot) && fs.existsSync(full)) {
       fs.unlinkSync(full);
@@ -1078,7 +1298,7 @@ const handler = async (req, res) => {
         if (hit) {
           backupFile(FILES.ledger);
           rewriteJsonLines(FILES.ledger, entries.filter((e) => e !== hit).map((e) => e.line));
-          const oldWav = hit.item.wav_file ? path.resolve(ROOT, hit.item.wav_file) : '';
+          const oldWav = resolveWav(hit.item.wav_file);
           if (oldWav && oldWav.startsWith(DIRS.recordings + path.sep) && fs.existsSync(oldWav)) fs.unlinkSync(oldWav);
           replacedSynced = hit.item.record_id || '';
           console.log('[SAVE] replace synced copy', replacedSynced, 'by real record', corpusId);
@@ -1089,7 +1309,7 @@ const handler = async (req, res) => {
 
       const recordId = newId('R');
       const wavFile = path.join('recordings', sessionId, recordId + '_' + corpusId + '.wav');
-      fs.writeFileSync(path.join(ROOT, wavFile), audio);
+      fs.writeFileSync(resolveWav(wavFile), audio);
       const entry = {
         type: 'record',
         record_id: recordId,
@@ -1216,6 +1436,64 @@ const handler = async (req, res) => {
       if (!checkAdmin(req, res)) return;
       const rows = readJsonLines(FILES.oplog).map((entry, index) => Object.assign({ _line: index + 1 }, entry.item)).reverse();
       return send(res, 200, { ok: true, total: rows.length, rows });
+    }
+
+    // 数据路径：只读统计（路径 / 配额 / 占用 / 报警状态）
+    if (req.method === 'GET' && p === '/api/datapath') {
+      if (!checkAdmin(req, res)) return;
+      return send(res, 200, dataPathInfo());
+    }
+
+    // 数据路径：更新配额/报警比例；若提供 data_root 且与当前不同则执行迁移
+    if (req.method === 'POST' && p === '/api/datapath') {
+      if (!checkAdmin(req, res)) return;
+      const body = await readBody(req);
+      let input;
+      try { input = JSON.parse(body.toString('utf8') || '{}'); }
+      catch (_) { return jsonError(res, 400, '请求体不是合法 JSON'); }
+
+      const result = { ok: true };
+      // 1) 配额与报警比例（始终可改）
+      let quotaChanged = false;
+      if (input.quota_bytes !== undefined) {
+        const q = Number(input.quota_bytes);
+        if (!Number.isFinite(q) || q <= 0 || q > 1024 * 1024 * 1024 * 1024) return jsonError(res, 400, '配额大小须为正数且不超过 1TB');
+        if (q !== quotaBytes) { quotaBytes = q; quotaChanged = true; }
+      }
+      let warnChanged = false;
+      if (input.warn_ratio !== undefined) {
+        const r = Number(input.warn_ratio);
+        if (!Number.isFinite(r) || r <= 0 || r > 100) return jsonError(res, 400, '报警比例须在 0~100 之间');
+        if (r !== warnRatio) { warnRatio = r; warnChanged = true; }
+      }
+      // 2) 路径迁移（可选）
+      let migrateError = null;
+      if (input.data_root !== undefined && String(input.data_root).trim()) {
+        let root = String(input.data_root).trim();
+        if (!path.isAbsolute(root)) return jsonError(res, 400, '数据路径必须是绝对路径（如 /data 或 D:\\corpus-data）');
+        // 幂等：传入路径等于当前生效路径时视为「无需迁移」（例如用户只改配额、路径框保留了原值）
+        const effective = dataRoot ? path.resolve(dataRoot) : path.resolve(DIRS.data);
+        if (path.resolve(root) !== effective) {
+          try {
+            result.migration = migrateData(root);
+          } catch (err) {
+            migrateError = err.message;
+            // 配额/比例可能已改但未保存，回滚到磁盘值避免内存与配置不一致
+            readDataPathConfig();
+          }
+        } else {
+          saveDataPathConfig();
+        }
+      } else {
+        saveDataPathConfig();
+      }
+      if (migrateError) return jsonError(res, 400, '迁移失败：' + migrateError);
+      if (quotaChanged || warnChanged) {
+        appendOpLog('datapath', {
+          detail: `更新数据路径策略：配额 ${(quotaBytes / 1024 / 1024 / 1024).toFixed(2)}G，报警比例 ${warnRatio}%`,
+        });
+      }
+      return send(res, 200, Object.assign(result, dataPathInfo()));
     }
 
     m = p.match(/^\/recordings\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+\.wav)$/);

@@ -58,6 +58,27 @@
     .tag.ok { color: var(--green); background: #eaf6ee; }
     .tag.off { color: var(--muted); background: #f0f3f8; }
     .tag.primary { color: var(--primary); background: #e8f0ff; }
+
+    /* 数据路径模块（FR-29） */
+    .dp-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .dp-form .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+    .dp-form .field input { width: 100%; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; background: #fff; color: var(--text); }
+    .dp-form .field-wide { grid-column: 1 / -1; }
+    .dp-form .field small { font-size: 12px; color: var(--muted); }
+    .dp-usage { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+    .dp-usage b { font-size: 26px; color: var(--primary); font-variant-numeric: tabular-nums; }
+    .dp-usage span { font-size: 13px; color: var(--muted); }
+    .dp-track { width: 100%; height: 16px; background: #eef2f8; border-radius: 999px; overflow: hidden; }
+    .dp-track i { display: block; height: 100%; background: var(--primary); border-radius: 999px; transition: width .3s; }
+    .dp-track.warn i { background: #e08e0b; }
+    .dp-track.danger i { background: #d64545; }
+    .dp-alert { margin: 12px 0; padding: 11px 13px; border-radius: 9px; font-size: 13px; line-height: 1.6; }
+    .dp-alert.warn { color: #8a5a00; background: #fff5e0; border: 1px solid #f0d18a; }
+    .dp-alert.danger { color: #a12b2b; background: #fdeaea; border: 1px solid #efb7b7; }
+    .dp-breakdown td:last-child, .dp-breakdown th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    .dp-msg { min-height: 18px; font-size: 13px; margin-top: 8px; }
+    .dp-msg.ok { color: var(--green); }
+    .dp-msg.err { color: #c0392b; }
     .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     #baselineMsg { min-height: 18px; }
     /* 语料基线清单：桌面固定列宽，避免「81 条 / 启用」被压成竖排、按钮挤成两行 */
@@ -265,6 +286,11 @@
             <span>记录生成、删除、恢复、彻底删除四类操作，最新在前，便于追溯</span>
             <span class="tag" id="homeOplogCount">— 条日志</span>
           </button>
+          <button class="module-card" id="goDatapathBtn" type="button">
+            <b>数据路径</b>
+            <span>配置数据归集绝对路径（默认 /data）、配额与报警比例；查看语料/台账/音频/日志占用，迁移数据并保留原目录备份</span>
+            <span class="tag" id="homeDatapathTag">— 查看占用</span>
+          </button>
         </div>
       </section>
 
@@ -392,13 +418,56 @@
           </div>
         </section>
       </section>
+
+      <section id="datapathView" hidden>
+        <div class="subnav">
+          <button class="link-btn" id="datapathBackBtn" type="button">← 返回上级页面</button>
+          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+        </div>
+        <section class="card">
+          <div class="card-head"><h2>数据路径与配额</h2><span class="tag primary" id="dpRootTag">—</span></div>
+          <p class="hint">归集目录统一存放语料基线、会话、台账、回收站、操作日志与音频（音频位于 <code>recordings/会话ID/</code>）。修改路径并保存时会先把现有数据复制到新目录、校验完整后切换，<b>原目录保留作为备份</b>，不会删除。</p>
+          <form class="dp-form" id="dpForm">
+            <label class="field field-wide">数据归集绝对路径
+              <input type="text" id="dpRootInput" placeholder="/data（Linux）或 D:\corpus-data（Windows）" autocomplete="off">
+              <small>留空表示使用项目内 data/ 与 recordings/（兼容既有部署）。必须是服务器上的绝对路径；目标目录需存在数据文件或为空。</small>
+            </label>
+            <label class="field">配额大小（GB）
+              <input type="text" id="dpQuotaInput" inputmode="decimal" placeholder="1">
+              <small>默认 1G，可填小数如 0.5、2.5</small>
+            </label>
+            <label class="field">报警比例（%）
+              <input type="text" id="dpWarnInput" inputmode="decimal" placeholder="80">
+              <small>占用达到该比例时高亮并记录操作日志，默认 80%</small>
+            </label>
+          </form>
+          <div class="filter-row">
+            <button class="btn primary" id="dpSaveBtn" type="button">保存设置</button>
+            <button class="btn ghost" id="dpLoadBtn" type="button">刷新占用</button>
+          </div>
+          <p class="dp-msg" id="dpMsg"></p>
+        </section>
+
+        <section class="card" id="dpUsageCard">
+          <div class="card-head"><h2>存储占用</h2><span class="tag" id="dpRatioTag">—</span></div>
+          <div class="dp-usage"><b id="dpUsedText">—</b><span id="dpQuotaText">配额 —</span></div>
+          <div class="dp-track" id="dpTrack"><i id="dpTrackFill" style="width:0%"></i></div>
+          <div id="dpAlert"></div>
+          <div class="table-wrap" style="margin-top:14px">
+            <table class="dp-breakdown">
+              <thead><tr><th>数据类别</th><th>说明</th><th>占用</th></tr></thead>
+              <tbody id="dpBreakdown"><tr class="empty-row"><td class="empty-cell" colspan="3">点击「刷新占用」查看数据</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
     </div>
   </main>
 
   <script>
     const $ = (id) => document.getElementById(id);
     const TOKEN_KEY = 'corpus_admin_token';
-    const VIEWS = ['home', 'corpus', 'ledger', 'sessions', 'trash', 'oplog'];
+    const VIEWS = ['home', 'corpus', 'ledger', 'sessions', 'trash', 'oplog', 'datapath'];
     let token = sessionStorage.getItem(TOKEN_KEY) || '';
     let rows = [];
     let trashRows = [];
@@ -429,11 +498,13 @@
       $('sessionsView').hidden = view !== 'sessions';
       $('trashView').hidden = view !== 'trash';
       $('oplogView').hidden = view !== 'oplog';
+      $('datapathView').hidden = view !== 'datapath';
       $('pageSub').textContent = view === 'corpus' ? '语料基线 / 清单与导入'
         : view === 'ledger' ? '录音台账 / 映射'
         : view === 'sessions' ? '会话维护 / 用户 · 语种 · 基线'
         : view === 'trash' ? '回收站 / 已删除语料'
-        : view === 'oplog' ? '操作日志 / 全程追溯' : '模块首页';
+        : view === 'oplog' ? '操作日志 / 全程追溯'
+        : view === 'datapath' ? '数据路径 / 归集 · 配额 · 占用' : '模块首页';
       if (view !== 'ledger') stopPlayback();
       if (view === 'home') loadSessionsSummary();
       if (view === 'corpus') { loadBaselines(); loadCorpusCount(); }
@@ -441,6 +512,7 @@
       if (view === 'sessions') loadSessions();
       if (view === 'trash') loadTrash();
       if (view === 'oplog') loadOplog();
+      if (view === 'datapath') loadDatapath();
     }
 
     function goView(view) {
@@ -498,6 +570,7 @@
         await load();
         await loadTrash();
         await loadOplog();
+        await loadDatapath();
       } catch (err) {
         $('loginError').textContent = err.message;
       } finally {
@@ -675,6 +748,113 @@
         renderOplog();
       } catch (err) {
         $('oplogMsg').textContent = '加载操作日志失败：' + err.message;
+      }
+    }
+
+    /* ---------- 数据路径模块（FR-29 / V3.4） ---------- */
+    let datapath = null;
+
+    function fmtBytes(n) {
+      n = Number(n) || 0;
+      if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+      if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB';
+      if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+      return n + ' B';
+    }
+
+    function renderDatapath(data) {
+      datapath = data;
+      $('dpRootInput').value = data.is_custom ? data.data_root : '';
+      $('dpQuotaInput').value = String(Math.round((data.quota_bytes / 1024 / 1024 / 1024) * 1000) / 1000);
+      $('dpWarnInput').value = String(data.warn_ratio);
+      $('dpRootTag').textContent = data.is_custom ? '自定义路径' : '项目内默认路径';
+      $('homeDatapathTag').textContent = data.used_ratio + '% · ' + fmtBytes(data.used_bytes);
+
+      const ratio = Number(data.used_ratio) || 0;
+      $('dpUsedText').textContent = fmtBytes(data.used_bytes);
+      $('dpQuotaText').textContent = '配额 ' + fmtBytes(data.quota_bytes) + ' · 已用 ' + ratio + '%';
+      $('dpRatioTag').textContent = ratio + '% / 报警线 ' + data.warn_ratio + '%';
+      const track = $('dpTrack');
+      track.classList.remove('warn', 'danger');
+      if (ratio >= data.warn_ratio) track.classList.add('danger');
+      else if (ratio >= data.warn_ratio * 0.8) track.classList.add('warn');
+      $('dpTrackFill').style.width = Math.min(100, ratio) + '%';
+
+      const alert = $('dpAlert');
+      if (data.over_warn) {
+        alert.innerHTML = '<div class="dp-alert danger">⚠ 存储占用已达 <b>' + ratio + '%</b>，超过报警比例 ' + data.warn_ratio + '%。请尽快清理回收站/旧录音，或到「保存设置」扩大配额、调整归集路径。该告警已记入操作日志。</div>';
+      } else if (ratio >= data.warn_ratio * 0.8) {
+        alert.innerHTML = '<div class="dp-alert warn">存储占用 ' + ratio + '%，接近报警比例 ' + data.warn_ratio + '%，建议提前规划空间。</div>';
+      } else {
+        alert.innerHTML = '';
+      }
+
+      const b = data.breakdown || {};
+      const rows = [
+        ['语料基线 / 会话', 'corpus.json · baselines.json · sessions.json', b.corpus],
+        ['录音台账 / 回收站', 'ledger.jsonl · trash.jsonl', b.ledger],
+        ['音频文件', (b.wav_count || 0) + ' 个 wav（recordings/会话ID/）', b.recordings],
+        ['操作日志', 'oplog.jsonl', b.oplog],
+        ['其它', '配置与临时文件', b.other],
+      ];
+      $('dpBreakdown').innerHTML = rows.map((r) =>
+        '<tr><td>' + r[0] + '</td><td class="muted">' + esc(r[1]) + '</td><td>' + fmtBytes(r[2]) + '</td></tr>'
+      ).join('');
+    }
+
+    async function loadDatapath() {
+      try {
+        const res = await fetch('/api/datapath', { headers: headers() });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '加载失败');
+        renderDatapath(data);
+      } catch (err) {
+        $('dpMsg').className = 'dp-msg err';
+        $('dpMsg').textContent = '加载数据路径失败：' + err.message;
+      }
+    }
+
+    async function saveDatapath() {
+      const msg = $('dpMsg');
+      msg.className = 'dp-msg';
+      msg.textContent = '';
+      const root = $('dpRootInput').value.trim();
+      const quotaGb = Number($('dpQuotaInput').value);
+      const warn = Number($('dpWarnInput').value);
+      const payload = {};
+      if (root) payload.data_root = root;
+      if (Number.isFinite(quotaGb) && quotaGb > 0) payload.quota_bytes = Math.round(quotaGb * 1024 * 1024 * 1024);
+      if (Number.isFinite(warn) && warn > 0 && warn <= 100) payload.warn_ratio = warn;
+
+      const switching = root && (!datapath || !datapath.is_custom || root !== datapath.data_root);
+      const btn = $('dpSaveBtn');
+      btn.disabled = true;
+      btn.textContent = switching ? '迁移中…' : '保存中…';
+      try {
+        const res = await fetch('/api/datapath', {
+          method: 'POST',
+          headers: headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload),
+        });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '保存失败');
+        renderDatapath(data);
+        msg.className = 'dp-msg ok';
+        if (data.migration) {
+          msg.textContent = '迁移完成：已从 ' + data.migration.from + ' 迁移到 ' + data.migration.to
+            + '（数据文件 ' + data.migration.data_files + ' 个、音频 ' + data.migration.wav_files + ' 个），原目录已保留。';
+        } else {
+          msg.textContent = '设置已保存。';
+        }
+        await loadOplog();
+      } catch (err) {
+        msg.className = 'dp-msg err';
+        msg.textContent = '保存失败：' + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '保存设置';
       }
     }
 
@@ -1028,6 +1208,10 @@
     $('goSessionsBtn').addEventListener('click', () => goView('sessions'));
     $('goTrashBtn').addEventListener('click', () => goView('trash'));
     $('goOplogBtn').addEventListener('click', () => goView('oplog'));
+    $('goDatapathBtn').addEventListener('click', () => goView('datapath'));
+    $('datapathBackBtn').addEventListener('click', () => goView('home'));
+    $('dpSaveBtn').addEventListener('click', saveDatapath);
+    $('dpLoadBtn').addEventListener('click', loadDatapath);
     $('corpusBackBtn').addEventListener('click', () => goView('home'));
     $('ledgerBackBtn').addEventListener('click', () => goView('home'));
     $('sessionsBackBtn').addEventListener('click', () => goView('home'));
@@ -1075,7 +1259,7 @@
     $('oplogLoadBtn').addEventListener('click', loadOplog);
     $('oplogActionFilter').addEventListener('change', renderOplog);
 
-    if (token) { showAdmin(); loadCorpusCount(); load(); loadTrash(); loadOplog(); }
+    if (token) { showAdmin(); loadCorpusCount(); load(); loadTrash(); loadOplog(); loadDatapath(); }
     else showLogin();
   </script>
 </body>
