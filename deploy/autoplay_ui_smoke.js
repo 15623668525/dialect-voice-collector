@@ -107,7 +107,7 @@ async function main() {
   assert(await waitPending(), '第二次录音进入待确认');
   const a5 = await audioState();
   assert(!a5.paused, '第二次录音同样自动播放');
-  await evalJs("document.getElementById('saveBtn').click()");
+  await evalJs("window.saveRecord()");
   await sleep(500);
   const a6 = await audioState();
   console.log('  保存后：', JSON.stringify(a6));

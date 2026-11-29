@@ -55,7 +55,7 @@ function progressSum(text) {
 }
 
 async function main() {
-  // 1. 准备源录音：测试员 / 河南话 / B001 已录 C001、C002（默认基线 B002 里对应 C003、C004）
+  // 1. 准备源录音：韩 / 河南话 / B001 已录 C001、C002（默认基线 B002 里对应 C003、C004）
   const s1 = (await apiCall('POST', '/api/sessions', { name: '测试员', language: '河南话', baseline_id: 'B001' })).session;
   await apiCall('POST', '/api/records', makeWav(400, 0.031), {
     'Content-Type': 'audio/wav', 'X-Session-Id': s1.id, 'X-Corpus-Id': 'C001', 'X-Duration-Ms': '400',
@@ -201,7 +201,7 @@ async function main() {
   }
   assert(pendingReady, '松开后进入「保存 / 重录 / 跳过」待确认状态');
   const beforeSave = await snap();
-  await evalJs("document.getElementById('saveBtn').click()");
+  await evalJs("window.saveRecord()");
 
   // 等台账真正写入（以进度里的已录数变化为准）
   let saved = null;

@@ -16,7 +16,7 @@ const state = {
   index: 0,
   recorded: new Set(),
   skipped: new Set(),
-  phase: 'idle', // idle | requesting | recording | pending
+  phase: 'idle', // idle | requesting | recording | pending | saving（按下麦克风时保存上一条）
   syncRunning: false, // 后台正在拷贝其它基线的已录语料（不阻塞录音）
   syncingIds: new Set(), // 正在后台同步的语料 ID：待录统计立即排除，避免重复录
   syncTotal: 0,
@@ -110,7 +110,7 @@ async function selectBaseline(id) {
   closeBaselineMenu();
   if (id === state.baselineId) return;
   if (state.phase === 'recording') return toast('请先结束当前录音');
-  if (state.phase === 'pending') return toast('请先处理当前录音');
+  if (state.phase === 'pending' || state.phase === 'saving') return toast('请先处理当前录音');
   const target = state.baselines.find((b) => b.id === id);
   if (!target) return;
   // 换基线即换会话：作废仍在进行的后台同步回调
@@ -177,11 +177,14 @@ function render() {
 
   // 麦克风状态必须在「全部录完」提前返回之前更新，否则会停留在上次的锁定文案
   const mic = $('micBtn');
-  mic.disabled = state.phase !== 'idle' || !hasSession || itemSyncing;
+  // FR-31：待确认态也开放麦克风——再次按下即「保存并继续」，无需三选一
+  const micReady = state.phase === 'idle' || state.phase === 'pending';
+  mic.disabled = !micReady || !hasSession || itemSyncing || !item;
   mic.classList.toggle('recording', state.phase === 'recording');
   if (state.phase === 'recording') { /* 倒计时由 updateCountdown 实时刷新 */ }
   else if (state.phase === 'requesting') mic.textContent = '正在准备麦克风…';
-  else if (state.phase === 'pending') mic.textContent = '请先处理本次录音';
+  else if (state.phase === 'saving') mic.textContent = '正在保存上一条…';
+  else if (state.phase === 'pending') mic.textContent = '按住继续下一条';
   else if (itemSyncing) mic.textContent = '该条正在后台同步';
   else mic.textContent = hasSession ? '按住说话' : '请先保存信息';
 
@@ -219,8 +222,10 @@ function render() {
     $('recordStatus').textContent = '该条正在后台同步，无需重录；可先录其它语料';
   } else {
     $('recordStatus').textContent = state.phase === 'pending'
-      ? '录音完成，正在自动播放；请试听后选择保存 / 重录 / 跳过'
-      : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）' : '请先保存姓名和语种');
+      ? '录音完成，正在自动播放；再次按住「按住说话」即保存并进入下一条（也可重录 / 跳过）'
+      : state.phase === 'saving'
+        ? '正在保存本次录音并切换到下一条…'
+        : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）；再按住即保存并继续' : '请先保存姓名和语种');
   }
 }
 
@@ -475,8 +480,19 @@ function encodeWav(chunks, sourceRate) {
 }
 
 async function startHold() {
+  // FR-31：待确认态再次按住麦克风 = 「保存并继续」——先落盘当前录音，切到下一条后立即开录
+  if (state.phase === 'pending') {
+    state.phase = 'saving';
+    state.stopRequested = false;
+    stopPreview();
+    render();
+    const ok = await saveRecord();
+    if (!ok) { state.phase = 'pending'; render(); return; }
+    if (!currentItem()) { render(); toast('本轮语料已全部处理'); return; }
+  }
   const cur = currentItem();
-  if (cur && state.syncingIds.has(cur.id)) return toast('该条正在后台同步，无需重录；可先录其它语料');
+  if (!cur) return toast('本轮语料已全部处理');
+  if (state.syncingIds.has(cur.id)) return toast('该条正在后台同步，无需重录；可先录其它语料');
   if (state.phase !== 'idle' || !state.session) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     return toast('当前环境不支持录音；公网访问必须使用 HTTPS');
@@ -538,7 +554,7 @@ function cleanupAudio() {
 }
 
 function stopHold() {
-  if (state.phase === 'requesting') { state.stopRequested = true; return; }
+  if (state.phase === 'requesting' || state.phase === 'saving') { state.stopRequested = true; return; }
   if (state.phase !== 'recording') return;
   state.durationMs = Math.min(Date.now() - state.startedAt, MAX_MS);
   cleanupAudio();
@@ -575,9 +591,7 @@ function stopPreview() {
 }
 
 async function saveRecord() {
-  if (!state.blob || !currentItem() || !state.session) return;
-  const btn = $('saveBtn');
-  btn.disabled = true; btn.textContent = '保存中…';
+  if (!state.blob || !currentItem() || !state.session) return false;
   const corpusId = currentItem().id;
   try {
     const res = await api('/api/records', {
@@ -598,10 +612,10 @@ async function saveRecord() {
     resetPending();
     goNext();
     toast(res && res.replaced_synced ? '已保存录音（替换了后台同步的副本）' : '已保存 wav 与 text 映射，进入下一条');
+    return true;
   } catch (err) {
     toast('保存失败：' + err.message);
-  } finally {
-    btn.disabled = false; btn.textContent = '保存并继续';
+    return false;
   }
 }
 
@@ -715,15 +729,20 @@ $('copySessionBtn').addEventListener('click', async () => {
 $('micBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); startHold(); });
 window.addEventListener('pointerup', stopHold);
 window.addEventListener('pointercancel', stopHold);
-$('saveBtn').addEventListener('click', saveRecord);
-$('redoBtn').addEventListener('click', redoRecord);
-$('skipBtn').addEventListener('click', skipRecord);
+$('redoBtn').addEventListener('click', () => {
+  if (state.phase === 'saving') return toast('正在保存，请稍候');
+  redoRecord();
+});
+$('skipBtn').addEventListener('click', () => {
+  if (state.phase === 'saving') return toast('正在保存，请稍候');
+  skipRecord();
+});
 $('prevBtn').addEventListener('click', () => {
-  if (state.phase === 'pending') return toast('请先处理当前录音');
+  if (state.phase === 'pending' || state.phase === 'saving') return toast('请先处理当前录音');
   if (state.index > 0) { state.index--; render(); }
 });
 $('nextBtn').addEventListener('click', () => {
-  if (state.phase === 'pending') return toast('请先处理当前录音');
+  if (state.phase === 'pending' || state.phase === 'saving') return toast('请先处理当前录音');
   if (state.index + 1 < state.items.length) { state.index++; render(); }
 });
 $('restartBtn').addEventListener('click', () => { state.index = 0; render(); });
