@@ -162,11 +162,15 @@ function render() {
   $('nameInput').disabled = hasSession && !editing;
   $('langInput').disabled = hasSession && !editing;
   $('editSessionBtn').disabled = !hasSession || editing;
-  $('saveSessionBtn').textContent = editing ? '保存修改' : '保存信息';
+  $('saveSessionBtn').textContent = '保存';
   $('saveSessionBtn').disabled = !!(hasSession && !editing);
-  $('sessionHint').textContent = hasSession && !editing
-    ? `当前会话：${state.session.name} · ${state.session.language}${state.session.baseline_name ? ' · ' + state.session.baseline_name : ''}`
+  // FR-34：会话行只放姓名 + 语种，基线已在语料卡片选择器显示，避免换行占第三行
+  const sessionLine = hasSession && !editing
+    ? `当前会话：${state.session.name} · ${state.session.language}`
     : '保存后本次采集无需再次填写';
+  $('sessionHint').textContent = sessionLine;
+  $('sessionHint').title = hasSession && !editing && state.session.baseline_name
+    ? `${sessionLine} · ${state.session.baseline_name}` : sessionLine;
 
   $('sessionIdLine').hidden = !hasSession;
   if (hasSession) $('sessionIdText').textContent = state.session.id;
@@ -231,10 +235,9 @@ function render() {
   } else if (itemSyncing) {
     $('recordStatus').textContent = '该条正在后台同步，无需重录；可先录其它语料';
   } else {
+    // FR-34：待确认提示压成一句；试听说明见决策区，不再重复占两行
     $('recordStatus').textContent = state.phase === 'pending'
-      ? (previewIndex >= 0
-        ? '录音完成，正在自动播放刚录的这句；上方已切换为下一句待录文本，再次按住即保存并录下一句，点「重录」可切回本句'
-        : '录音完成，正在自动播放刚录的这句；已是最后一句待录语料，再次按住即保存并完成本轮，点「重录」可切回本句')
+      ? '点击按住继续下一条直接录音'
       : state.phase === 'saving'
         ? '正在保存本次录音并切换到下一条…'
         : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）；再按住即保存并继续' : '请先保存姓名和语种');

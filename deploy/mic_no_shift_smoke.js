@@ -46,7 +46,8 @@ async function main() {
   await send('Network.enable');
   await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Security.setIgnoreCertificateErrors', { ignore: true });
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  // V3.9 版面压缩后页面更短，用 600px 高度保留 250px 的真实滚动余量
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: true });
 
   console.log('[1] 准备会话与滚动位置');
   await send('Page.navigate', { url: base + '/' }); await sleep(1200);
@@ -83,6 +84,7 @@ async function main() {
   await up();
   await waitFor("!document.getElementById('decisionPanel').hidden", '第二句待确认');
   const after1 = await snap();
+  console.log('  松开后：' + JSON.stringify(after1));
   assert(Math.abs(after1.top - base1.top) <= 1, '松开后按钮坐标仍稳定：' + after1.top);
   let rows = await ledger();
   assert(rows.length === 1 && rows[0].corpus_id === 'C003', '落盘仍是刚录的 C003');

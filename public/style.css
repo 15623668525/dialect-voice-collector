@@ -28,7 +28,10 @@ h2 { font-size: 17px; margin: 0; }
   background: var(--card); border: 1px solid var(--line); border-radius: 14px;
   padding: 18px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(20, 35, 70, .04);
 }
-.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+/* FR-34：保存 / 编辑按钮上移到「采集人信息」标题行，不再单占一行 */
+.session-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.session-actions .btn.tiny { padding: 6px 12px; }
 .tag { font-size: 12px; color: var(--muted); background: #f0f3f8; border-radius: 999px; padding: 3px 10px; white-space: nowrap; display: inline-block; }
 .tag.saved { color: var(--green); background: #eaf6ee; }
 .accent-tag { color: #7c3aed; background: #f3edff; }
@@ -67,8 +70,11 @@ h2 { font-size: 17px; margin: 0; }
 .baseline-option-meta { font-size: 12px; color: var(--muted); }
 .baseline-empty { padding: 12px; font-size: 13px; color: var(--muted); text-align: center; }
 
-.form-row { display: flex; gap: 12px; flex-wrap: wrap; }
-.form-row label { flex: 1 1 220px; font-size: 13px; color: var(--muted); }
+/* FR-34：姓名 / 语种各自标签与输入框同一行，两行排完 */
+.form-row { display: flex; flex-direction: column; gap: 10px; }
+.form-row label { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; color: var(--muted); }
+.field-label { flex: 0 0 34px; white-space: nowrap; }
+.form-row input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; margin-top: 0; }
 input[type="text"] {
   display: block; width: 100%; margin-top: 6px; padding: 11px 12px; font-size: 15px;
   color: var(--text); border: 1px solid var(--line); border-radius: 9px; background: #fff;
@@ -88,17 +94,25 @@ input:disabled { background: #f6f8fb; color: var(--text); }
 .btn.ghost { background: #fff; color: var(--text); border-color: var(--line); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .link-btn { font-size: 14px; color: var(--primary); text-decoration: none; border: 1px solid var(--line); border-radius: 9px; padding: 7px 14px; background: #fff; cursor: pointer; font-family: inherit; }
-.session-id-line { margin: 10px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+/* FR-34：会话信息压缩为两行（当前会话 / 会话 ID + 换会话说明），各自不换行 */
+.session-hint-line { margin: 10px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-id-line { margin: 5px 0 0; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; font-size: 12px; color: var(--muted); }
+.session-id-line .id-label { flex: 0 0 auto; white-space: nowrap; }
+.session-id-line .link-mini { flex: 0 0 auto; white-space: nowrap; }
+.session-id-line code { flex: 0 1 auto; min-width: 0; padding: 1px 6px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-id-line .hint { flex: 0 1 auto; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-id-line code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--text); background: #f4f6fa; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; letter-spacing: .5px; }
 .link-mini { font-size: 13px; color: var(--primary); background: none; border: 0; padding: 4px 2px; cursor: pointer; font-family: inherit; text-decoration: underline; }
-.meta-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.chip { font-size: 12px; color: var(--muted); background: #f4f6fa; border-radius: 6px; padding: 4px 9px; }
+.meta-row { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: nowrap; align-items: center; }
+.chip { flex: 0 0 auto; font-size: 12px; color: var(--muted); background: #f4f6fa; border-radius: 6px; padding: 4px 9px; }
+/* FR-34：朗读提示与语料编号 / 目的地同一行，不再单占一行；长目的地时省略号收尾，按钮不跑位 */
+.meta-hint { flex: 0 1 auto; min-width: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .text-box {
   background: #f8faff; border: 1px solid #dbe6fa; border-radius: 12px;
   padding: 26px 18px; text-align: center; font-size: 26px; font-weight: 600; line-height: 1.5;
   word-break: break-all;
 }
-.record-zone { text-align: center; margin-top: 20px; }
+.record-zone { position: relative; text-align: center; margin-top: 20px; }
 .mic-btn {
   width: 100%; max-width: 340px; padding: 20px; border: none; border-radius: 14px;
   background: var(--primary); color: #fff; font-size: 18px; font-weight: 600; cursor: pointer;
@@ -108,7 +122,8 @@ input:disabled { background: #f6f8fb; color: var(--text); }
 .mic-btn.recording { background: var(--danger); animation: pulse 1.2s infinite; }
 .mic-btn:disabled { background: #cbd5e1; color: #64748b; cursor: not-allowed; }
 @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,.35); } 50% { box-shadow: 0 0 0 12px rgba(220,38,38,0); } }
-.countdown { max-width: 340px; height: 6px; margin: 12px auto 0; background: #e8edf5; border-radius: 999px; overflow: hidden; }
+/* FR-34：倒计时浮在按钮下方空隙内，显示/隐藏不再改变页面高度导致滚动钳制 */
+.countdown { position: absolute; left: 50%; top: calc(100% + 3px); transform: translateX(-50%); width: calc(100% - 32px); max-width: 340px; height: 6px; background: #e8edf5; border-radius: 999px; overflow: hidden; }
 .countdown-fill { height: 100%; width: 100%; background: var(--primary); transition: width .18s linear; }
 .countdown-fill.expiring { background: var(--danger); }
 .record-status { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
@@ -133,6 +148,10 @@ input:disabled { background: #f6f8fb; color: var(--text); }
   .wrap { padding: 14px 12px 50px; }
   .card { padding: 14px; }
   .text-box { font-size: 22px; padding: 20px 12px; }
+}
+/* FR-34：360px 窄屏也保证编号 / 目的地 / 朗读提示同一行 */
+@media (max-width: 380px) {
+  .meta-hint { font-size: 10px; }
 }
 
 /* 后台同步提示条（V3.1）：页面内嵌，不遮挡按钮，录音与拷贝并行 */

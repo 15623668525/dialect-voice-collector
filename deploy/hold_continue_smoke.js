@@ -73,7 +73,7 @@ async function main() {
   assert(!s1.micDisabled, '待确认态麦克风已开放');
   assert(s1.micText === '按住继续下一条', '麦克风文案提示续录：' + s1.micText);
   assert(!s1.audioPaused, '松开后仍在自动试听');
-  assert(s1.status.includes('再次按住'), '状态文案提示再次按住即保存：' + s1.status);
+  assert(s1.status === '点击按住继续下一条直接录音', '状态文案提示直接按住续录：' + s1.status);
 
   console.log('[3] 再次按住麦克风 = 保存并继续，并立刻开始下一条');
   await down();

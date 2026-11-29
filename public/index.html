@@ -19,11 +19,15 @@
     <section class="card" id="sessionCard">
       <div class="card-head">
         <h2>采集人信息</h2>
-        <span class="tag" id="sessionTag">未保存</span>
+        <div class="session-actions">
+          <button class="btn primary tiny" id="saveSessionBtn" type="button">保存</button>
+          <button class="btn ghost tiny" id="editSessionBtn" type="button" disabled>编辑</button>
+          <span class="tag" id="sessionTag">未保存</span>
+        </div>
       </div>
       <div class="form-row">
-        <label>姓名 <input id="nameInput" type="text" maxlength="40" placeholder="请输入姓名" autocomplete="off"></label>
-        <label>语种 <input id="langInput" type="text" list="langOptions" maxlength="40" placeholder="如：河南话 / 郑州话" autocomplete="off"></label>
+        <label><span class="field-label">姓名</span><input id="nameInput" type="text" maxlength="40" placeholder="请输入姓名" autocomplete="off"></label>
+        <label><span class="field-label">语种</span><input id="langInput" type="text" list="langOptions" maxlength="40" placeholder="如：河南话 / 郑州话" autocomplete="off"></label>
         <datalist id="langOptions">
           <option value="郑州话（河南·中原官话郑开片）"></option>
           <option value="西安话（陕西·中原官话关中片）"></option>
@@ -31,16 +35,8 @@
           <option value="普通话"></option>
         </datalist>
       </div>
-      <div class="btn-row">
-        <button class="btn primary" id="saveSessionBtn">保存信息</button>
-        <button class="btn ghost" id="editSessionBtn" disabled>编辑</button>
-        <span class="hint" id="sessionHint">保存后本次采集无需再次填写</span>
-      </div>
-      <p class="session-id-line" id="sessionIdLine" hidden>
-        会话 ID <code id="sessionIdText">—</code>
-        <button class="link-mini" id="copySessionBtn" type="button">复制</button>
-        <span class="hint">（由 姓名 + 语种 + 语料基线 唯一确定，换任一项即换会话）</span>
-      </p>
+      <p class="session-hint-line" id="sessionHint">保存后本次采集无需再次填写</p>
+      <p class="session-id-line" id="sessionIdLine" hidden><span class="id-label">会话 ID</span> <code id="sessionIdText">—</code><button class="link-mini" id="copySessionBtn" type="button">复制</button><span class="hint">（换任一项即换会话）</span></p>
     </section>
 
   <!-- 后台同步提示条：页面内嵌，不遮挡任何操作 -->
@@ -65,9 +61,9 @@
       <div class="meta-row">
         <span id="idTag" class="chip">C001</span>
         <span id="destTag" class="chip">—</span>
+        <span class="hint meta-hint" id="readHint">请按下方文字自然读出，可按方言口音发挥</span>
       </div>
       <div class="text-box" id="corpusText">正在加载语料…</div>
-      <p class="hint">请按上方文字自然读出，方言口音可按提示发挥。</p>
 
       <div class="record-zone">
         <button class="mic-btn" id="micBtn" disabled>按住说话</button>
@@ -79,7 +75,7 @@
 
       <div class="decision" id="decisionPanel" hidden>
         <div class="decision-head">
-          <span>试听为刚录的这句；上方已切换为下一句待录文本，再次按住即保存并录下一句</span>
+          <span>自动播放当前录音，不满意可以重录或跳过</span>
           <span class="muted" id="recordInfo"></span>
         </div>
         <audio id="previewAudio" controls preload="auto"></audio>

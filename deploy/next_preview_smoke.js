@@ -35,6 +35,7 @@ async function main() {
     dest: document.getElementById('destTag').textContent.trim(),
     text: document.getElementById('corpusText').textContent.trim(),
     status: document.getElementById('recordStatus').textContent.trim(),
+    decisionHead: document.querySelector('#decisionPanel .decision-head span') ? document.querySelector('#decisionPanel .decision-head span').textContent.trim() : '',
     audioSrc: document.getElementById('previewAudio').getAttribute('src') || '',
     done: !document.getElementById('doneCard').hidden
   })})()`));
@@ -74,7 +75,7 @@ async function main() {
   assert(s1.id === 'C004' && s1.text === '到二七广场', '提示语已切为下一句 C004：' + s1.id + ' ' + s1.text);
   assert(s1.dest === '二七广场', '目的地标签同步切为下一句：' + s1.dest);
   assert(/^blob:/.test(s1.audioSrc), '试听源仍是刚录的音频');
-  assert(s1.status.includes('下一句待录文本') && s1.status.includes('重录'), '状态文案说明下一句预览与重录回退：' + s1.status);
+  assert(s1.status === '点击按住继续下一条直接录音' && s1.decisionHead === '自动播放当前录音，不满意可以重录或跳过', '提示语精简且试听说明归入决策区：' + s1.status + ' / ' + s1.decisionHead);
 
   console.log('[3] 点「重录」切回刚录制的 C003，不落台账');
   await ev("document.getElementById('redoBtn').click()");
@@ -111,7 +112,7 @@ async function main() {
   const s5 = await snap();
   console.log('  ' + JSON.stringify(s5));
   assert(s5.id === 'C007', '末句无下一条时仍显示 C007');
-  assert(s5.status.includes('最后一句'), '末句状态文案明确提示：' + s5.status);
+  assert(s5.status === '点击按住继续下一条直接录音', '末句同样提示直接按住收尾：' + s5.status);
 
   console.log('[7] 再次按住收尾，三条台账顺序完整');
   await down();
