@@ -920,17 +920,19 @@
 
     function render() {
       stopPlayback();
-      const records = rows.filter((r) => r.type === 'record');
-      const skips = rows.filter((r) => r.type === 'skip');
+      const filter = $('sessionFilter').value;
+      const shown = rows.filter((r) => !filter || r.session_id === filter);
+      // 四项统计跟随会话筛选，口径不变：会话数仍按「有录音的会话」去重
+      const records = shown.filter((r) => r.type === 'record');
+      const skips = shown.filter((r) => r.type === 'skip');
       const sessions = new Set(records.map((r) => r.session_id));
       $('stats').innerHTML = [
         ['录音条数', records.length], ['会话数', sessions.size],
-        ['跳过条数', skips.length], ['台账总条目', rows.length],
+        ['跳过条数', skips.length], ['台账总条目', shown.length],
       ].map(([label, value]) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`).join('');
+      // 模块首页卡片反映全量台账，不受当前筛选影响
       $('homeLedgerCount').textContent = rows.length + ' 条台账';
 
-      const filter = $('sessionFilter').value;
-      const shown = rows.filter((r) => !filter || r.session_id === filter);
       ledgerShown = shown;
       if (!shown.length) {
         $('tbody').innerHTML = '<tr class="empty-row"><td class="empty-cell" colspan="4">暂无数据</td></tr>';
