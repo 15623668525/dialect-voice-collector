@@ -219,8 +219,9 @@ function render() {
   if (state.phase === 'recording') { /* 倒计时由 updateCountdown 实时刷新 */ }
   else if (state.phase === 'requesting') mic.textContent = '正在准备麦克风…';
   else if (state.phase === 'saving') mic.textContent = '正在保存上一条…';
-  // FR-39：最后一条录完时按钮改为「完成保存」，明确这次按住是收尾落盘而非继续下一条
-  else if (state.phase === 'pending') mic.textContent = finalTake ? '完成保存' : '按住继续下一条';
+  // FR-39：末句为「完成保存」；FR-40：其余待确认态统一为「按住说话」
+  // （按住 = 点击保存 + 点击按住说话，提示语见 recordStatus）
+  else if (state.phase === 'pending') mic.textContent = finalTake ? '完成保存' : '按住说话';
   else if (itemSyncing) mic.textContent = '该条正在后台同步';
   else mic.textContent = hasSession ? '按住说话' : '请先保存信息';
 
@@ -269,7 +270,7 @@ function render() {
   } else {
     // FR-34：待确认提示压成一句；试听说明见决策区，不再重复占两行
     $('recordStatus').textContent = state.phase === 'pending'
-      ? (finalTake ? '点击「完成保存」结束本次基线录制（未保存录音刷新会丢失）' : '点击按住继续下一条直接录音')
+      ? (finalTake ? '点击「完成保存」结束本次基线录制（未保存录音刷新会丢失）' : '按住说话等同于点击保存+点击按住说话')
       : state.phase === 'saving'
         ? '正在保存本次录音并切换到下一条…'
         : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）；再按住即保存并继续' : '请先保存姓名和语种');
@@ -754,7 +755,14 @@ async function saveRecord() {
     state.recorded.add(corpusId);
     resetPending();
     goNext();
-    toast(res && res.replaced_synced ? '已保存录音（替换了后台同步的副本）' : '已保存 wav 与 text 映射，进入下一条');
+    // FR-39 / FR-40：显式保存按钮与按住续录共用本函数；末句保存后给出闭环提示而非「进入下一条」
+    if (!currentItem()) {
+      toast(res && res.replaced_synced
+        ? '已保存最后一条，本次基线录制完成（替换了同步副本）'
+        : '已保存最后一条，本次基线录制完成');
+    } else {
+      toast(res && res.replaced_synced ? '已保存录音（替换了后台同步的副本）' : '已保存 wav 与 text 映射，进入下一条');
+    }
     return true;
   } catch (err) {
     toast('保存失败：' + err.message);
@@ -885,6 +893,18 @@ window.addEventListener('pointerup', onHoldRelease);
 window.addEventListener('pointercancel', onHoldRelease);
 // 手机长按麦克风不要弹出系统菜单（菜单会触发 pointercancel，表现为“按不住”）。
 $('micBtn').addEventListener('contextmenu', (e) => e.preventDefault());
+// FR-40：显式「保存」按钮，与按住麦克风时隐含的「保存上一条」共用 saveRecord() 链路
+$('saveBtn').addEventListener('click', async () => {
+  if (state.phase === 'saving') return toast('正在保存，请稍候');
+  if (state.phase !== 'pending') return;
+  state.phase = 'saving';
+  state.keepDecisionSpace = true; // 保存期间保留决策区高度，避免按钮跑位
+  stopPreview();
+  render();
+  const ok = await saveRecord();
+  if (!ok) { state.phase = 'pending'; state.keepDecisionSpace = false; render(); }
+  // saveRecord() 成功时内部已 resetPending() + goNext()，回到 idle 或完成页
+});
 $('redoBtn').addEventListener('click', () => {
   if (state.phase === 'saving') return toast('正在保存，请稍候');
   redoRecord();

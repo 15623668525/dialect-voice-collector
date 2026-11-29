@@ -78,7 +78,7 @@ async function main() {
   console.log('  松开即采样：', JSON.stringify(a1));
   assert(!a1.paused, '松开后录音自动播放（paused=false）');
   assert(/^blob:/.test(a1.src), '音频源为刚录的 blob URL');
-  assert(a1.status === '点击按住继续下一条直接录音', '文案提示直接续录：' + a1.status);
+  assert(a1.status === '按住说话等同于点击保存+点击按住说话', '文案说明按住=保存+录音：' + a1.status);
   await shot('autoplay_pending_390.png');
 
   await sleep(500);

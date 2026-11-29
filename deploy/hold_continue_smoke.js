@@ -36,7 +36,8 @@ async function main() {
     id: document.getElementById('idTag').textContent.trim(),
     audioPaused: document.getElementById('previewAudio').paused,
     done: !document.getElementById('doneCard').hidden,
-    saveBtn: !!document.getElementById('saveBtn'),
+    // FR-40 起 id=saveBtn 是显式「保存」按钮；旧断言针对的「保存并继续」按钮不应回归
+    saveContinueBtn: Array.from(document.querySelectorAll('button')).some(function(b){return b.textContent.trim()==='保存并继续'}),
     decisionBtns: Array.from(document.querySelectorAll('.decision-btns button')).map(function(b){return b.textContent.trim()})
   })})()`));
   const waitFor = async (expr, label) => {
@@ -68,12 +69,12 @@ async function main() {
   await waitFor("!document.getElementById('decisionPanel').hidden", '进入待确认');
   const s1 = await snap();
   console.log('  ' + JSON.stringify(s1));
-  assert(!s1.saveBtn, '「保存并继续」按钮已从页面移除');
-  assert(s1.decisionBtns.join() === '重录,跳过', '决策区只保留 重录 / 跳过：' + s1.decisionBtns.join());
+  assert(!s1.saveContinueBtn, '「保存并继续」按钮仍未回归（新增的是「保存」按钮）');
+  assert(s1.decisionBtns.join() === '保存,重录,跳过', '决策区为 保存 / 重录 / 跳过：' + s1.decisionBtns.join());
   assert(!s1.micDisabled, '待确认态麦克风已开放');
-  assert(s1.micText === '按住继续下一条', '麦克风文案提示续录：' + s1.micText);
+  assert(s1.micText === '按住说话', '麦克风文案统一为按住说话：' + s1.micText);
   assert(!s1.audioPaused, '松开后仍在自动试听');
-  assert(s1.status === '点击按住继续下一条直接录音', '状态文案提示直接按住续录：' + s1.status);
+  assert(s1.status === '按住说话等同于点击保存+点击按住说话', '状态文案说明按住=保存+录音：' + s1.status);
 
   console.log('[3] 再次按住麦克风 = 保存并继续，并立刻开始下一条');
   await down();
@@ -89,7 +90,7 @@ async function main() {
   await up();
   await waitFor("!document.getElementById('decisionPanel').hidden", '第二条待确认');
   const s3 = await snap();
-  assert(!s3.micDisabled && s3.micText === '按住继续下一条', '第二条松开后麦克风同样开放');
+  assert(!s3.micDisabled && s3.micText === '按住说话', '第二条松开后麦克风同样开放');
 
   console.log('[4] 再续录一次，第二条落盘并开始第三条');
   await down();

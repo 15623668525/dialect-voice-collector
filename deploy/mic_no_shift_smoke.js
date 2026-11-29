@@ -69,7 +69,7 @@ async function main() {
   console.log('  按下前：' + JSON.stringify(base1));
   assert(base1.scrollY === 250, '页面已滚动到 250px 复现真实拇指操作位置');
 
-  console.log('[2] 按住「按住继续下一条」：按钮坐标与滚动位置保持不变');
+  console.log('[2] 按住「按住说话」续录：按钮坐标与滚动位置保持不变');
   await down();
   let elapsed = 0;
   for (const t of [40, 120, 300, 600]) {

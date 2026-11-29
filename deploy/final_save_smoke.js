@@ -79,17 +79,17 @@ async function main() {
   const s0 = await snap();
   assert(s0.id === 'C003' && s0.micText === '按住说话', '首句 C003 且按钮为按住说话：' + s0.id + ' / ' + s0.micText);
 
-  console.log('[2] 非最后一条：仍显示「按住继续下一条」');
+  console.log('[2] 非最后一条：按钮统一为「按住说话」并说明按住=保存+录音');
   await record();
   const s1 = await snap();
-  assert(s1.micText === '按住继续下一条', '首条录完按钮仍为按住继续下一条：' + s1.micText);
-  assert(s1.status === '点击按住继续下一条直接录音', '非末句提示语保持不变：' + s1.status);
+  assert(s1.micText === '按住说话', '首条录完按钮为按住说话：' + s1.micText);
+  assert(s1.status === '按住说话等同于点击保存+点击按住说话', '非末句提示语说明按住=保存+录音：' + s1.status);
   assert((await ledger()).length === 0, 'pending 态尚未落盘');
 
   console.log('[3] 续录保存 C003，进入 C004');
   await saveAndContinue();
   const s2 = await snap();
-  assert(s2.id === 'C007' && s2.micText === '按住继续下一条', 'C004 录完预览下一句 C007，仍非末句：' + s2.id + ' / ' + s2.micText);
+  assert(s2.id === 'C007' && s2.micText === '按住说话', 'C004 录完预览下一句 C007，仍非末句：' + s2.id + ' / ' + s2.micText);
   assert((await ledger()).length === 1, 'C003 已落盘');
 
   console.log('[4] 续录保存 C004，进入最后一条 C007');

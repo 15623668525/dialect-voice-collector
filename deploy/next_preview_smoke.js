@@ -76,7 +76,7 @@ async function main() {
   assert(s1.id === 'C004' && s1.text === '到二七广场', '提示语已切为下一句 C004：' + s1.id + ' ' + s1.text);
   assert(s1.dest === '二七广场', '目的地标签同步切为下一句：' + s1.dest);
   assert(/^blob:/.test(s1.audioSrc), '试听源仍是刚录的音频');
-  assert(s1.status === '点击按住继续下一条直接录音' && s1.decisionHead === '自动播放当前录音，不满意可以重录或跳过', '提示语精简且试听说明归入决策区：' + s1.status + ' / ' + s1.decisionHead);
+  assert(s1.status === '按住说话等同于点击保存+点击按住说话' && s1.decisionHead === '自动播放当前录音，不满意可以重录或跳过', '提示语说明按住=保存+录音：' + s1.status + ' / ' + s1.decisionHead);
 
   console.log('[3] 点「重录」切回刚录制的 C003，不落台账');
   await ev("document.getElementById('redoBtn').click()");

@@ -84,6 +84,8 @@
         </div>
         <audio id="previewAudio" controls preload="auto"></audio>
         <div class="btn-row decision-btns">
+          <!-- FR-40：显式保存按钮，与按住麦克风时隐含的「保存上一条」走同一条 saveRecord() 链路 -->
+          <button class="btn primary" id="saveBtn">保存</button>
           <button class="btn warn" id="redoBtn">重录</button>
           <button class="btn ghost" id="skipBtn">跳过</button>
         </div>

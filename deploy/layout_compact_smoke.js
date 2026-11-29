@@ -106,7 +106,7 @@ async function main() {
   await ev("window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))");
   await waitFor("!document.getElementById('decisionPanel').hidden", '进入待确认');
   const s2 = await snap();
-  assert(s2.statusText === '点击按住继续下一条直接录音', '录音完成提示已精简：' + s2.statusText);
+  assert(s2.statusText === '按住说话等同于点击保存+点击按住说话', '录音完成提示已改为按住=保存+录音：' + s2.statusText);
   assert(s2.decisionText === '自动播放当前录音，不满意可以重录或跳过', '试听提示已精简：' + s2.decisionText);
 
   console.log('[7] 360px 窄屏复核，压缩后的行不再回退为多行');
