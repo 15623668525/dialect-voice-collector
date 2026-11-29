@@ -869,7 +869,12 @@
 
     function stopPlayback() {
       if (activeAudio) { try { activeAudio.pause(); } catch (_) {} activeAudio = null; }
-      activePlayBtn = null;
+      // FR-38：切换到新语料时，上一条必须回到「待播放」态（文本/class/aria 全部复位）。
+      // 仅清状态变量不够——按钮仍停留在「暂停」外观，会出现同时两个暂停按钮。
+      if (activePlayBtn) { setPlayBtn(activePlayBtn, false); activePlayBtn = null; }
+      // 兜底：列表重渲染后 activePlayBtn 可能指向已失效节点，遍历当前 DOM 再清一次，
+      // 保证任意时刻全表至多一个播放态按钮。
+      document.querySelectorAll('.play-btn.playing').forEach((b) => setPlayBtn(b, false));
       isPlaying = false;
     }
 
