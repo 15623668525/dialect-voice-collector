@@ -160,6 +160,8 @@ function render() {
   const showNext = state.phase === 'pending' || state.phase === 'saving';
   const previewIndex = showNext ? nextPreviewIndex() : -1;
   const item = previewIndex >= 0 ? state.items[previewIndex] : currentItem();
+  // FR-39：待确认态下若除刚录这条外已无可录语料，则本次按住是最后一条的收尾落盘
+  const finalTake = showNext && previewIndex < 0;
   const hasSession = !!state.session;
   const editing = state.editing && hasSession;
   const itemSyncing = !!item && state.syncingIds.has(item.id);
@@ -217,7 +219,8 @@ function render() {
   if (state.phase === 'recording') { /* 倒计时由 updateCountdown 实时刷新 */ }
   else if (state.phase === 'requesting') mic.textContent = '正在准备麦克风…';
   else if (state.phase === 'saving') mic.textContent = '正在保存上一条…';
-  else if (state.phase === 'pending') mic.textContent = '按住继续下一条';
+  // FR-39：最后一条录完时按钮改为「完成保存」，明确这次按住是收尾落盘而非继续下一条
+  else if (state.phase === 'pending') mic.textContent = finalTake ? '完成保存' : '按住继续下一条';
   else if (itemSyncing) mic.textContent = '该条正在后台同步';
   else mic.textContent = hasSession ? '按住说话' : '请先保存信息';
 
@@ -266,7 +269,7 @@ function render() {
   } else {
     // FR-34：待确认提示压成一句；试听说明见决策区，不再重复占两行
     $('recordStatus').textContent = state.phase === 'pending'
-      ? '点击按住继续下一条直接录音'
+      ? (finalTake ? '点击「完成保存」结束本次基线录制（未保存录音刷新会丢失）' : '点击按住继续下一条直接录音')
       : state.phase === 'saving'
         ? '正在保存本次录音并切换到下一条…'
         : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）；再按住即保存并继续' : '请先保存姓名和语种');
@@ -558,7 +561,8 @@ async function startHold() {
     if (!ok) { state.keepDecisionSpace = false; state.phase = 'pending'; clearHoldPointer(); render(); return; }
     // saveRecord() 内部会 resetPending()（含清空占位标记），续录仍在进行，需重新置位
     state.keepDecisionSpace = true;
-    if (!currentItem()) { state.keepDecisionSpace = false; clearHoldPointer(); render(); toast('本轮语料已全部处理'); return; }
+    // FR-39：最后一条已落盘，明确提示基线闭环，不再含糊地说「全部处理」
+    if (!currentItem()) { state.keepDecisionSpace = false; clearHoldPointer(); render(); toast('已保存最后一条，本次基线录制完成'); return; }
   }
   const cur = currentItem();
   if (!cur) { clearHoldPointer(); return toast('本轮语料已全部处理'); }
@@ -768,7 +772,8 @@ async function skipRecord() {
     state.skipped.add(currentItem().id);
     resetPending();
     goNext();
-    toast('已跳过，进入下一条');
+    // FR-39：最后一条被跳过时同样给出闭环提示，避免用户误以为还要继续录
+    toast(currentItem() ? '已跳过，进入下一条' : '最后一条已跳过，本次基线处理完成');
   } catch (err) { toast('跳过记录失败：' + err.message); }
 }
 

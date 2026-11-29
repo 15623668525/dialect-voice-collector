@@ -35,6 +35,7 @@ async function main() {
     dest: document.getElementById('destTag').textContent.trim(),
     text: document.getElementById('corpusText').textContent.trim(),
     status: document.getElementById('recordStatus').textContent.trim(),
+    micText: document.getElementById('micBtn').textContent.trim(),
     decisionHead: document.querySelector('#decisionPanel .decision-head span') ? document.querySelector('#decisionPanel .decision-head span').textContent.trim() : '',
     audioSrc: document.getElementById('previewAudio').getAttribute('src') || '',
     done: !document.getElementById('doneCard').hidden
@@ -112,11 +113,13 @@ async function main() {
   const s5 = await snap();
   console.log('  ' + JSON.stringify(s5));
   assert(s5.id === 'C007', '末句无下一条时仍显示 C007');
-  assert(s5.status === '点击按住继续下一条直接录音', '末句同样提示直接按住收尾：' + s5.status);
+  assert(s5.micText === '完成保存' && /完成保存/.test(s5.status), '末句按钮改为「完成保存」并提示收尾：' + s5.micText + ' / ' + s5.status);
 
-  console.log('[7] 再次按住收尾，三条台账顺序完整');
+  console.log('[7] 再次按住「完成保存」收尾，三条台账顺序完整');
   await down();
   await waitFor("!document.getElementById('doneCard').hidden", '本轮完成');
+  const doneToast = await ev("document.getElementById('toast').textContent.trim()");
+  assert(/本次基线录制完成/.test(doneToast), '收尾保存给出基线闭环提示：' + doneToast);
   await sleep(300);
   rows = await ledger();
   assert(rows.length === 3 && rows.map((r) => r.corpus_id).join() === 'C003,C004,C007', '三条台账顺序与录音一致：' + rows.map((r) => r.corpus_id).join());
