@@ -147,7 +147,11 @@ function updateCountdown() {
 }
 
 function render() {
-  const item = currentItem();
+  // FR-32：待确认态（含保存中）直接展示下一句待录语料，方便提前预览；
+  // state.index 始终指向刚录的那条，保存 / 重录 / 跳过都基于它，不受展示切换影响。
+  const showNext = state.phase === 'pending' || state.phase === 'saving';
+  const previewIndex = showNext ? nextPreviewIndex() : -1;
+  const item = previewIndex >= 0 ? state.items[previewIndex] : currentItem();
   const hasSession = !!state.session;
   const editing = state.editing && hasSession;
   const itemSyncing = !!item && state.syncingIds.has(item.id);
@@ -179,7 +183,8 @@ function render() {
   const mic = $('micBtn');
   // FR-31：待确认态也开放麦克风——再次按下即「保存并继续」，无需三选一
   const micReady = state.phase === 'idle' || state.phase === 'pending';
-  mic.disabled = !micReady || !hasSession || itemSyncing || !item;
+  // 待确认态即使预览的下一条正在后台同步也允许按下：先保存刚录的这条，再按同步结果决定是否开录
+  mic.disabled = !micReady || !hasSession || (itemSyncing && state.phase !== 'pending') || !item;
   mic.classList.toggle('recording', state.phase === 'recording');
   if (state.phase === 'recording') { /* 倒计时由 updateCountdown 实时刷新 */ }
   else if (state.phase === 'requesting') mic.textContent = '正在准备麦克风…';
@@ -222,7 +227,9 @@ function render() {
     $('recordStatus').textContent = '该条正在后台同步，无需重录；可先录其它语料';
   } else {
     $('recordStatus').textContent = state.phase === 'pending'
-      ? '录音完成，正在自动播放；再次按住「按住说话」即保存并进入下一条（也可重录 / 跳过）'
+      ? (previewIndex >= 0
+        ? '录音完成，正在自动播放刚录的这句；上方已切换为下一句待录文本，再次按住即保存并录下一句，点「重录」可切回本句'
+        : '录音完成，正在自动播放刚录的这句；已是最后一句待录语料，再次按住即保存并完成本轮，点「重录」可切回本句')
       : state.phase === 'saving'
         ? '正在保存本次录音并切换到下一条…'
         : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）；再按住即保存并继续' : '请先保存姓名和语种');
@@ -237,6 +244,20 @@ function nextUnprocessed(fromIndex) {
   }
   for (let i = 0; i < fromIndex; i++) {
     if (usable(state.items[i].id)) return i;
+  }
+  return -1;
+}
+
+// FR-32：待确认态展示的下一句，与 goNext() 同源（含回绕补录），但不包含刚录的这条。
+// 找不到下一条（例如只剩刚录的这句）时返回 -1，render() 继续展示当前条。
+function nextPreviewIndex() {
+  const total = state.items.length;
+  if (total <= 1) return -1;
+  for (let k = 1; k < total; k++) {
+    const i = (state.index + k) % total;
+    const it = state.items[i];
+    if (state.recorded.has(it.id) || state.skipped.has(it.id) || state.syncingIds.has(it.id)) continue;
+    return i;
   }
   return -1;
 }
