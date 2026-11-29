@@ -232,8 +232,10 @@ function render() {
   $('previewCorpusId').textContent = previewing ? (state.previewCorpusId || '') : '';
   // DEF-027：只要预览 Blob 变化就同步 audio.src，不再依赖 pending 分支；
   // 避免 render 提前返回（如无待录项）时 audio 仍指向上一条已撤销的 Blob。
+  // V3.16 / DEF-028：仅在 pending 态同步；saving/requesting/recording 态下 stopPreview()
+  // 已清 src + load() 丢弃硬件缓冲，不能再被 render 把旧 Blob 挂回去导致试听尾音残留。
   const audio = $('previewAudio');
-  if (audio && state.previewUrl && audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
+  if (audio && state.phase === 'pending' && state.previewUrl && audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
 
   $('corpusCard').hidden = !item;
   $('doneCard').hidden = !!item;
@@ -626,8 +628,10 @@ async function ensureAudioStream() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
   const task = (async () => {
     try {
+      // V3.16 / DEF-028：手机外放时自动试听的声音会被麦克风录进下一句（串音）。
+      // 重新开启回声消除（AEC），让设备从播放通道抵消这段声音；降噪与 AGC 仍关闭以尽量保真。
       state.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
       });
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       try { state.ctx = new AudioCtx({ sampleRate: TARGET_RATE }); }
@@ -666,6 +670,7 @@ function detachProcessor() {
 }
 
 // 仅在异常 / 页面离开时真正释放设备；正常录完一次只摘掉 Processor，保留预热的流供下次立即开录
+// V3.16：历史遗留的同名重复定义已删除，本版为唯一生效版本（复用 detachProcessor，逻辑一致）。
 function cleanupAudio() {
   clearInterval(state.timer); state.timer = null;
   detachProcessor();
@@ -674,17 +679,6 @@ function cleanupAudio() {
   try { if (state.stream) state.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
   try { if (state.ctx) state.ctx.close(); } catch (_) {}
   state.source = state.silentGain = state.stream = state.ctx = null;
-}
-
-function cleanupAudio() {
-  clearInterval(state.timer); state.timer = null;
-  try { if (state.processor) state.processor.onaudioprocess = null; } catch (_) {}
-  try { if (state.source) state.source.disconnect(); } catch (_) {}
-  try { if (state.processor) state.processor.disconnect(); } catch (_) {}
-  try { if (state.silentGain) state.silentGain.disconnect(); } catch (_) {}
-  try { if (state.stream) state.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
-  try { if (state.ctx) state.ctx.close(); } catch (_) {}
-  state.source = state.processor = state.silentGain = state.stream = state.ctx = null;
 }
 
 function stopHold() {
@@ -731,7 +725,9 @@ function playPreview() {
 
 function stopPreview() {
   const audio = $('previewAudio');
-  try { audio.pause(); audio.currentTime = 0; } catch (_) {}
+  // V3.16 / DEF-028：pause() 只停播放，不会丢弃已送入硬件缓冲的音频帧；
+  // 手机外放时这些残留尾音会被接下来录制的麦克风采集。必须清 src + load() 强制丢弃缓冲。
+  try { audio.pause(); audio.currentTime = 0; audio.removeAttribute('src'); audio.load(); } catch (_) {}
 }
 
 async function saveRecord() {
