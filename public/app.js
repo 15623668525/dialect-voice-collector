@@ -206,7 +206,10 @@ function render() {
   $('decisionPanel').hidden = state.phase !== 'pending';
   if (state.phase === 'pending') {
     $('recordInfo').textContent = `${(state.durationMs / 1000).toFixed(1)} 秒 · WAV`;
-    $('previewAudio').src = state.previewUrl;
+    // 只在 src 真正变化时赋值：后台同步完成等场景会再次 render，
+    // 无条件重设 src 会把正在自动播放的录音打断并从头开始。
+    const audio = $('previewAudio');
+    if (audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
   }
   $('countdownBox').hidden = state.phase !== 'recording';
   $('recordStatus').classList.toggle('blocked', itemSyncing && state.phase !== 'pending');
@@ -216,8 +219,8 @@ function render() {
     $('recordStatus').textContent = '该条正在后台同步，无需重录；可先录其它语料';
   } else {
     $('recordStatus').textContent = state.phase === 'pending'
-      ? '已暂停录制，请选择保存 / 重录 / 跳过'
-      : (hasSession ? '按住按钮开始录音，松开结束（最长 5 秒）' : '请先保存姓名和语种');
+      ? '录音完成，正在自动播放；请试听后选择保存 / 重录 / 跳过'
+      : (hasSession ? '按住按钮开始录音，松开后自动播放（最长 5 秒）' : '请先保存姓名和语种');
   }
 }
 
@@ -550,6 +553,25 @@ function stopHold() {
   state.previewUrl = URL.createObjectURL(state.blob);
   state.phase = 'pending';
   render();
+  // FR-28：松开「按住说话」后立即自动试听，无需手动点播放
+  playPreview();
+}
+
+// 自动试听：从 blob URL 播放刚录的这段。play() 返回的 Promise 必须 catch，
+// 否则浏览器在极少数情况下拒绝自动播放时会产生未捕获异常（控件仍可手动播放）。
+function playPreview() {
+  const audio = $('previewAudio');
+  if (!audio || !state.previewUrl) return;
+  try {
+    audio.currentTime = 0;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') p.catch(() => { /* 被浏览器拦截时保留手动播放控件 */ });
+  } catch (_) { /* 同上 */ }
+}
+
+function stopPreview() {
+  const audio = $('previewAudio');
+  try { audio.pause(); audio.currentTime = 0; } catch (_) {}
 }
 
 async function saveRecord() {
@@ -604,6 +626,7 @@ function redoRecord() {
 }
 
 function resetPending() {
+  stopPreview();
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = '';
   state.blob = null;
