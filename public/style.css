@@ -113,6 +113,9 @@ input:disabled { background: #f6f8fb; color: var(--text); }
 .countdown-fill.expiring { background: var(--danger); }
 .record-status { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .decision { margin-top: 20px; border-top: 1px dashed var(--line); padding-top: 16px; }
+/* FR-33：续录按住期间决策区不可见但保留占位，避免页面缩短把麦克风按钮顶下去。
+   特异性高于全局 [hidden]{display:none!important}，仅覆盖 .decision 该类；hidden 语义不变，状态判断仍可靠。 */
+.decision.decision-placeholder[hidden] { display: block !important; visibility: hidden; pointer-events: none; }
 .decision-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 10px; flex-wrap: wrap; }
 .decision audio { width: 100%; }
 .decision-btns .btn { flex: 1 1 100px; }

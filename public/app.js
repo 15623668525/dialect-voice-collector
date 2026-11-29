@@ -17,6 +17,7 @@ const state = {
   recorded: new Set(),
   skipped: new Set(),
   phase: 'idle', // idle | requesting | recording | pending | saving（按下麦克风时保存上一条）
+  keepDecisionSpace: false, // FR-33：续录按住期间保留决策区占位，避免按钮因页面缩短而下移
   syncRunning: false, // 后台正在拷贝其它基线的已录语料（不阻塞录音）
   syncingIds: new Set(), // 正在后台同步的语料 ID：待录统计立即排除，避免重复录
   syncTotal: 0,
@@ -211,7 +212,11 @@ function render() {
   $('destTag').textContent = item.destination;
   $('corpusText').textContent = item.text;
 
+  // FR-33：续录按住期间决策区改为「不可见但占位」，页面高度不缩，麦克风按钮不会跑位
+  const decisionPlaceholder = state.keepDecisionSpace
+    && (state.phase === 'saving' || state.phase === 'requesting' || state.phase === 'recording');
   $('decisionPanel').hidden = state.phase !== 'pending';
+  $('decisionPanel').classList.toggle('decision-placeholder', decisionPlaceholder);
   if (state.phase === 'pending') {
     $('recordInfo').textContent = `${(state.durationMs / 1000).toFixed(1)} 秒 · WAV`;
     // 只在 src 真正变化时赋值：后台同步完成等场景会再次 render，
@@ -503,13 +508,16 @@ function encodeWav(chunks, sourceRate) {
 async function startHold() {
   // FR-31：待确认态再次按住麦克风 = 「保存并继续」——先落盘当前录音，切到下一条后立即开录
   if (state.phase === 'pending') {
+    state.keepDecisionSpace = true;
     state.phase = 'saving';
     state.stopRequested = false;
     stopPreview();
     render();
     const ok = await saveRecord();
-    if (!ok) { state.phase = 'pending'; render(); return; }
-    if (!currentItem()) { render(); toast('本轮语料已全部处理'); return; }
+    if (!ok) { state.keepDecisionSpace = false; state.phase = 'pending'; render(); return; }
+    // saveRecord() 内部会 resetPending()（含清空占位标记），续录仍在进行，需重新置位
+    state.keepDecisionSpace = true;
+    if (!currentItem()) { state.keepDecisionSpace = false; render(); toast('本轮语料已全部处理'); return; }
   }
   const cur = currentItem();
   if (!cur) return toast('本轮语料已全部处理');
@@ -589,6 +597,7 @@ function stopHold() {
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.previewUrl = URL.createObjectURL(state.blob);
   state.phase = 'pending';
+  state.keepDecisionSpace = false;
   render();
   // FR-28：松开「按住说话」后立即自动试听，无需手动点播放
   playPreview();
@@ -668,6 +677,7 @@ function resetPending() {
   state.durationMs = 0;
   state.chunks = [];
   state.phase = 'idle';
+  state.keepDecisionSpace = false;
 }
 
 async function init() {
