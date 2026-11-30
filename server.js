@@ -499,6 +499,7 @@ const OP_TEXT = {
   purge: '彻底删除',
   datapath: '数据路径',
   storage: '存储告警',
+  export: '导出',
 };
 
 // 操作日志：生成 / 删除（移入回收站）/ 恢复 / 彻底删除
@@ -827,6 +828,140 @@ function ledgerCsv(rows) {
   const head = cols.join(',');
   const lines = rows.map((r) => cols.map((c) => csvCell(r[c])).join(','));
   return '\uFEFF' + [head, ...lines].join('\r\n') + '\r\n';
+}
+
+/* ---------- 会话导出 ZIP（FR-44 / V3.19） ----------
+ * 零第三方依赖：ZIP store 模式（wav 本身压缩收益低），UTF-8 文件名标志。
+ * 只读取 wav / 台账生成映射表，绝不改动源数据。
+ */
+const CRC32_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    table[i] = c;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = -1;
+  for (let i = 0; i < buf.length; i++) c = CRC32_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ -1) >>> 0;
+}
+
+function zipTimestamp(date) {
+  const y = Math.max(1980, date.getFullYear());
+  return {
+    time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
+    date: ((y - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
+  };
+}
+
+// entries: [{ name: '包内相对路径', data: Buffer }] → ZIP Buffer
+function zipStore(entries) {
+  const ts = zipTimestamp(new Date());
+  const locals = [], centrals = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name, 'utf8');
+    const data = Buffer.isBuffer(e.data) ? e.data : Buffer.from(e.data || '');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30 + name.length);
+    local.writeUInt32LE(0x04034b50, 0); // local file header
+    local.writeUInt16LE(20, 4);          // version needed
+    local.writeUInt16LE(0x0800, 6);      // UTF-8 filename
+    local.writeUInt16LE(0, 8);           // store
+    local.writeUInt16LE(ts.time, 10);
+    local.writeUInt16LE(ts.date, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    name.copy(local, 30);
+    locals.push(local, data);
+
+    const central = Buffer.alloc(46 + name.length);
+    central.writeUInt32LE(0x02014b50, 0); // central directory header
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(ts.time, 12);
+    central.writeUInt16LE(ts.date, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30); // extra
+    central.writeUInt16LE(0, 32); // comment
+    central.writeUInt16LE(0, 34); // disk number
+    central.writeUInt16LE(0, 36); // internal attrs
+    central.writeUInt32LE(0, 38); // external attrs
+    central.writeUInt32LE(offset, 42);
+    name.copy(central, 46);
+    centrals.push(central);
+    offset += local.length + data.length;
+  }
+  const centralSize = centrals.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); // end of central directory
+  end.writeUInt16LE(0, 4);
+  end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralSize, 12);
+  end.writeUInt32LE(offset, 16);
+  end.writeUInt16LE(0, 20);
+  return Buffer.concat([...locals, ...centrals, end]);
+}
+
+function sessionMappingCsv(rows) {
+  const cols = [
+    ['wav_file', '语音文件'], ['corpus_id', '语料ID'], ['text', '语料文本'],
+    ['record_id', '录音ID'], ['duration_ms', '时长毫秒'], ['size_bytes', '字节数'],
+    ['sha256', 'SHA256'], ['name', '姓名'], ['language', '语种'], ['accent', '口音'],
+    ['created_at', '创建时间'], ['synced', '同步'],
+  ];
+  const head = cols.map(([, label]) => csvCell(label)).join(',');
+  const lines = rows.map((r) => cols.map(([key]) => csvCell(r[key])).join(','));
+  return '\uFEFF' + [head, ...lines].join('\r\n') + '\r\n';
+}
+
+function buildSessionZip(session, rows) {
+  const entries = [], missing = [];
+  for (const r of rows) {
+    const rel = r.wav_file || path.join('recordings', session.id, (r.record_id || '') + '_' + (r.corpus_id || '') + '.wav');
+    const abs = resolveWav(rel);
+    const base = path.basename(rel);
+    if (fs.existsSync(abs)) entries.push({ name: 'wav/' + base, data: fs.readFileSync(abs) });
+    else missing.push(base);
+  }
+  const manifest = {
+    session_id: session.id,
+    name: session.name || '',
+    language: session.language || '',
+    baseline_id: session.baseline_id || '',
+    baseline_name: session.baseline_name || '',
+    created_at: session.created_at || '',
+    updated_at: session.updated_at || '',
+    last_seen_at: session.last_seen_at || '',
+    exported_at: nowIso(),
+    record_count: rows.length,
+    wav_count: entries.length,
+    missing_wav: missing,
+    files: {
+      'mapping.csv': '语音文件 ↔ 语料 text 映射表（UTF-8 BOM）',
+      'session.json': '会话元数据与导出清单',
+      'wav/': '录音 WAV 文件目录',
+    },
+  };
+  entries.unshift(
+    { name: 'mapping.csv', data: Buffer.from(sessionMappingCsv(rows), 'utf8') },
+    { name: 'session.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
+  );
+  return { zip: zipStore(entries), manifest };
 }
 
 function parseCsv(text) {
@@ -1365,6 +1500,32 @@ const handler = async (req, res) => {
         });
       }
       return send(res, 200, { ok: true, total: filtered.length, rows: filtered });
+    }
+
+    // 会话导出：会话下全部 wav + 映射表 + 会话元数据打包成 zip（FR-44 / V3.19）
+    if (req.method === 'GET' && p === '/api/session-export') {
+      if (!checkAdmin(req, res)) return;
+      const sessionId = String(url.searchParams.get('session') || '');
+      if (!sessionId) return jsonError(res, 400, '请先选择会话');
+      const sessions = readSessions();
+      const session = sessions[sessionId];
+      if (!session) return jsonError(res, 404, '会话不存在');
+      const rows = readLedger().filter((r) => r.session_id === sessionId && r.type === 'record');
+      if (!rows.length) return jsonError(res, 400, '该会话暂无录音，无法导出');
+      const built = buildSessionZip(session, rows);
+      const asciiName = sessionId.replace(/[^A-Za-z0-9_-]/g, '_');
+      const fullName = encodeURIComponent(sessionId + '_' + (session.name || 'session'));
+      appendOpLog('export', {
+        type: 'session', record_id: sessionId,
+        name: session.name || '', language: session.language || '',
+        corpus_count: rows.length,
+        detail: `导出会话包（wav ${built.manifest.wav_count} 个，缺失 ${built.manifest.missing_wav.length} 个）`,
+      });
+      console.log('[EXPORT]', sessionId, 'wav=' + built.manifest.wav_count, 'bytes=' + built.zip.length);
+      return send(res, 200, built.zip, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${asciiName}.zip"; filename*=UTF-8''${fullName}.zip`,
+      });
     }
 
     // 删除台账条目 → 移入回收站（wav 保留，可恢复）

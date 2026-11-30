@@ -343,6 +343,7 @@
             <label class="hint field">会话筛选 <select id="sessionFilter"><option value="">全部会话</option></select></label>
             <button class="btn primary" id="loadBtn" type="button">加载台账</button>
             <button class="btn ghost" id="exportBtn" type="button">导出 CSV</button>
+            <button class="btn ghost" id="sessionExportBtn" type="button">会话导出</button>
           </div>
           <div class="stats" id="stats"></div>
           <div class="table-wrap">
@@ -1034,6 +1035,31 @@
       } catch (err) { alert(err.message); }
     }
 
+    // FR-44 / V3.19：按「会话筛选」选中的会话打包 wav + 映射表 + 会话元数据为 zip
+    async function exportSessionZip() {
+      const sid = $('sessionFilter').value;
+      if (!sid) return alert('请先在「会话筛选」中选择具体会话，再点击会话导出');
+      const btn = $('sessionExportBtn');
+      const label = btn.textContent;
+      btn.disabled = true; btn.textContent = '打包中…';
+      try {
+        const res = await fetch('/api/session-export?session=' + encodeURIComponent(sid), { headers: headers() });
+        if (expired(res)) return;
+        if (!res.ok) {
+          let msg = '导出失败 ' + res.status;
+          try { const d = await res.json(); if (d.error) msg = d.error; } catch (_) { /* 非 JSON 响应 */ }
+          throw new Error(msg);
+        }
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = sid + '.zip';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch (err) { alert('会话导出失败：' + err.message); }
+      finally { btn.disabled = false; btn.textContent = label; }
+    }
+
     /* ---------- 会话维护：姓名 + 语种 + 语料基线 → 唯一会话 ID ---------- */
 
     let sessionRows = [];
@@ -1227,6 +1253,7 @@
     window.addEventListener('hashchange', applyRoute);
     $('loadBtn').addEventListener('click', load);
     $('exportBtn').addEventListener('click', exportCsv);
+    $('sessionExportBtn').addEventListener('click', exportSessionZip);
     $('templateBtn').addEventListener('click', downloadTemplate);
     $('importBtn').addEventListener('click', importCorpus);
     $('baselineRefreshBtn').addEventListener('click', loadBaselines);
