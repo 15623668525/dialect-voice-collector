@@ -263,7 +263,7 @@
     <div id="adminPanel" hidden>
       <section class="card" id="moduleHome">
         <div class="card-head"><h2>后台管理首页</h2><span class="tag">选择模块</span></div>
-        <p class="hint">登录后进入模块首页，点击卡片进入对应子页面；台账中删除的语料进入回收站，可恢复或彻底删除；所有操作均记录在操作日志。子页面可返回上级或回到采集首页。</p>
+        <p class="hint">登录后进入模块首页，点击卡片进入对应子页面；台账中删除的语料进入回收站，可恢复或彻底删除；所有操作均记录在操作日志。子页面可返回上级或回到本管理首页；如需前往采集页，请点顶部「← 返回采集」。</p>
         <div class="module-grid">
           <button class="module-card" id="goCorpusBtn" type="button">
             <b>语料基线</b>
@@ -301,7 +301,7 @@
       <section id="corpusView" hidden>
         <div class="subnav">
           <button class="link-btn" id="corpusBackBtn" type="button">← 返回上级页面</button>
-          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+          <button class="link-btn" data-go-home type="button" title="返回后台管理首页">首页</button>
         </div>
         <section class="card" id="baselineListCard">
           <div class="card-head">
@@ -339,7 +339,7 @@
       <section id="ledgerView" hidden>
         <div class="subnav">
           <button class="link-btn" id="ledgerBackBtn" type="button">← 返回上级页面</button>
-          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+          <button class="link-btn" data-go-home type="button" title="返回后台管理首页">首页</button>
         </div>
         <section class="card">
           <div class="card-head"><h2>录音台账</h2><span class="tag">录音文件 / 唯一 ID / 语料 text 映射</span></div>
@@ -362,7 +362,7 @@
       <section id="sessionsView" hidden>
         <div class="subnav">
           <button class="link-btn" id="sessionsBackBtn" type="button">← 返回上级页面</button>
-          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+          <button class="link-btn" data-go-home type="button" title="返回后台管理首页">首页</button>
         </div>
         <section class="card">
           <div class="card-head">
@@ -390,7 +390,7 @@
       <section id="trashView" hidden>
         <div class="subnav">
           <button class="link-btn" id="trashBackBtn" type="button">← 返回上级页面</button>
-          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+          <button class="link-btn" data-go-home type="button" title="返回后台管理首页">首页</button>
         </div>
         <section class="card">
           <div class="card-head"><h2>回收站 · 语料与会话</h2><span class="tag" id="trashCount">— 条回收站</span></div>
@@ -406,7 +406,7 @@
       <section id="oplogView" hidden>
         <div class="subnav">
           <button class="link-btn" id="oplogBackBtn" type="button">← 返回上级页面</button>
-          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+          <button class="link-btn" data-go-home type="button" title="返回后台管理首页">首页</button>
         </div>
         <section class="card">
           <div class="card-head"><h2>操作日志</h2><span class="tag" id="oplogCount">— 条日志</span></div>
@@ -427,7 +427,7 @@
       <section id="datapathView" hidden>
         <div class="subnav">
           <button class="link-btn" id="datapathBackBtn" type="button">← 返回上级页面</button>
-          <a class="link-btn" href="/" title="返回采集首页">首页</a>
+          <button class="link-btn" data-go-home type="button" title="返回后台管理首页">首页</button>
         </div>
         <section class="card">
           <div class="card-head"><h2>数据路径与配额</h2><span class="tag primary" id="dpRootTag">—</span></div>
@@ -1308,6 +1308,8 @@
     $('sessionsBackBtn').addEventListener('click', () => goView('home'));
     $('trashBackBtn').addEventListener('click', () => goView('home'));
     $('oplogBackBtn').addEventListener('click', () => goView('home'));
+    // V3.21：子页 subnav 的「首页」回本管理平台首页，不再跳采集页
+    document.querySelectorAll('[data-go-home]').forEach((btn) => btn.addEventListener('click', () => goView('home')));
     window.addEventListener('hashchange', applyRoute);
     $('loadBtn').addEventListener('click', load);
     $('exportBtn').addEventListener('click', exportCsv);
