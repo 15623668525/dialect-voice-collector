@@ -89,7 +89,7 @@ async function main() {
 
   console.log('[3] 点击「保存」：落盘当前条并回到待录态（不自动开录）');
   await clickSave();
-  await waitFor("document.getElementById('decisionPanel').hidden", '决策区收起');
+  await waitFor("document.getElementById('decisionPanel').hidden && !document.getElementById('micBtn').disabled", '保存完成并回到待录态');
   const s3 = await snap();
   console.log('  ' + JSON.stringify(s3));
   assert(!s3.pending && !s3.countdown, '保存后回到待录态，未自动开始录音');
@@ -97,12 +97,12 @@ async function main() {
   assert(/已录 1/.test(s3.progress), '进度已录 1：' + s3.progress);
   let rows = await ledger();
   assert(rows.length === 1 && rows[0].corpus_id === 'C003', '保存按钮落盘 C003，与按住续录同源：' + rows.map((r) => r.corpus_id).join());
-  assert(/已保存 wav 与 text 映射，进入下一条/.test(s3.toast), '提示与按住续录一致：' + s3.toast);
+  assert(/可在下方回听上一条/.test(s3.toast), '提示指向新增加的上一条回听条：' + s3.toast);
 
   console.log('[4] 第二条同样用保存按钮落盘');
   await recordOnce();
   await clickSave();
-  await waitFor("document.getElementById('decisionPanel').hidden", '第二条保存完成');
+  await waitFor("document.getElementById('decisionPanel').hidden && !document.getElementById('micBtn').disabled", '第二条保存完成');
   rows = await ledger();
   assert(rows.length === 2 && rows.map((r) => r.corpus_id).join() === 'C003,C004', '两条顺序正确：' + rows.map((r) => r.corpus_id).join());
 

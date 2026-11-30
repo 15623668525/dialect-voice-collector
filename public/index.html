@@ -91,6 +91,17 @@
         </div>
       </div>
 
+      <!-- V3.18：保存后保留上一条已保存录音，手动回听，不自动播放 -->
+      <div class="saved-preview" id="savedPanel" hidden>
+        <div class="saved-head">
+          <span class="saved-label">上一条已保存</span>
+          <code class="chip" id="savedCorpusId"></code>
+          <span class="saved-text" id="savedText"></span>
+          <span class="muted" id="savedInfo"></span>
+        </div>
+        <audio id="savedAudio" controls preload="auto"></audio>
+      </div>
+
       <div class="nav-row">
         <button class="btn tiny" id="prevBtn">← 上一条</button>
         <span class="progress-text" id="progressText">已录 0 · 跳过 0</span>

@@ -144,6 +144,14 @@ input:disabled { background: #f6f8fb; color: var(--text); }
 .preview-corpus .preview-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .decision audio { width: 100%; }
 .decision-btns .btn { flex: 1 1 100px; }
+/* V3.18：保存后上一条录音的轻量回听条；只手动播放，开始新录音前会被清源。 */
+.saved-preview { margin-top: 16px; border-top: 1px dashed var(--line); padding-top: 14px; }
+.saved-head { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.saved-head .saved-label { color: var(--muted); flex: 0 0 auto; }
+.saved-head .chip { flex: 0 0 auto; }
+.saved-head .saved-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.saved-head .muted { margin-left: auto; flex: 0 0 auto; }
+.saved-preview audio { width: 100%; }
 .nav-row { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
 .progress-text { font-size: 13px; color: var(--muted); }
 .done-card { text-align: center; }

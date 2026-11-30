@@ -36,6 +36,7 @@ const state = {
   previewUrl: '',
   previewCorpusId: '', // FR-37：当前试听录音对应的语料 ID（与下一句预览解耦）
   previewText: '', // FR-37：当前试听录音对应的语料 text，便于排查“播放上一条”
+  lastSaved: null, // V3.18：最近一条已落盘录音快照 { corpusId, text, durationMs, url }，供 idle 态手动回听
   ctx: null,
   stream: null,
   source: null,
@@ -122,6 +123,7 @@ async function loadCorpus(baselineId) {
 async function selectBaseline(id) {
   closeBaselineMenu();
   if (id === state.baselineId) return;
+  clearLastSaved(); // V3.18：换基线后上一条已保存快照不再属于当前语料上下文
   if (state.phase === 'recording') return toast('请先结束当前录音');
   if (state.phase === 'pending' || state.phase === 'saving') return toast('请先处理当前录音');
   const target = state.baselines.find((b) => b.id === id);
@@ -242,6 +244,21 @@ function render() {
   const audio = $('previewAudio');
   if (audio && state.phase === 'pending' && state.previewUrl && audio.getAttribute('src') !== state.previewUrl) audio.src = state.previewUrl;
 
+  // V3.18：保存后保留“上一条已保存”手动试听条；非 idle 态立即停播清源，
+  // 避免手机外放经声学回路串入下一条录音（延续 V3.16/V3.17 的防串音约束）。
+  const saved = state.lastSaved;
+  const showSaved = state.phase === 'idle' && !!saved;
+  $('savedPanel').hidden = !showSaved;
+  if (showSaved) {
+    $('savedCorpusId').textContent = saved.corpusId;
+    $('savedText').textContent = saved.text;
+    $('savedInfo').textContent = `${(saved.durationMs / 1000).toFixed(1)} 秒`;
+    const savedAudio = $('savedAudio');
+    if (savedAudio && savedAudio.getAttribute('src') !== saved.url) savedAudio.src = saved.url;
+  } else {
+    stopSavedPlayback();
+  }
+
   $('corpusCard').hidden = !item;
   $('doneCard').hidden = !!item;
   if (!item) {
@@ -324,6 +341,7 @@ async function resolveSession(name, language) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, language, baseline_id: state.baselineId }),
   });
+  clearLastSaved(); // V3.18：会话身份变化时旧会话的已保存快照不再展示
   state.session = data.session;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data.session));
   await loadProgress();
@@ -584,6 +602,8 @@ async function startHold() {
     clearHoldPointer();
     return toast('浏览器仅在 HTTPS 或 localhost 下允许麦克风，请切换 HTTPS 访问');
   }
+  // V3.18：开始新录音前立即停掉上一条已保存录音并清源，避免手机外放被采回。
+  stopSavedPlayback();
   state.phase = 'requesting';
   state.stopRequested = false;
   render();
@@ -741,6 +761,42 @@ function stopPreview() {
   try { audio.pause(); audio.currentTime = 0; audio.removeAttribute('src'); audio.load(); } catch (_) {}
 }
 
+// V3.18：保存成功后把 pending 预览转存为“上一条已保存”快照。
+// 重新 createObjectURL（而非复用 previewUrl），因为 resetPending() 会撤销 previewUrl。
+function stashSavedPreview() {
+  const item = currentItem();
+  if (!state.blob || !state.previewUrl || !item) return;
+  stopSavedPlayback();
+  if (state.lastSaved && state.lastSaved.url) URL.revokeObjectURL(state.lastSaved.url);
+  state.lastSaved = {
+    corpusId: item.id,
+    text: item.text,
+    durationMs: state.durationMs,
+    url: URL.createObjectURL(state.blob),
+  };
+}
+
+// V3.18：只停播放并清 audio 源，不释放 state.lastSaved.url，便于回到 idle 时再挂回。
+function stopSavedPlayback() {
+  const audio = $('savedAudio');
+  if (!audio) return;
+  try {
+    if (audio.getAttribute('src') || !audio.paused) {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.removeAttribute('src');
+      audio.load();
+    }
+  } catch (_) {}
+}
+
+// V3.18：会话/基线切换或页面离开时彻底释放上一条已保存快照。
+function clearLastSaved() {
+  stopSavedPlayback();
+  if (state.lastSaved && state.lastSaved.url) URL.revokeObjectURL(state.lastSaved.url);
+  state.lastSaved = null;
+}
+
 async function saveRecord() {
   if (!state.blob || !currentItem() || !state.session) return false;
   const corpusId = currentItem().id;
@@ -759,16 +815,19 @@ async function saveRecord() {
     state.syncingIds.delete(corpusId);
     if (!countProgress().syncing && state.syncRunning) state.syncRunning = false;
     renderSyncBanner();
+    // V3.18：先转存本次录音，resetPending() 才会清掉 pending 预览（含撤销 previewUrl）
+    stashSavedPreview();
     state.recorded.add(corpusId);
     resetPending();
     goNext();
     // FR-39 / FR-40：显式保存按钮与按住续录共用本函数；末句保存后给出闭环提示而非「进入下一条」
     if (!currentItem()) {
-      toast(res && res.replaced_synced
-        ? '已保存最后一条，本次基线录制完成（替换了同步副本）'
-        : '已保存最后一条，本次基线录制完成');
+      toast('已保存最后一条，本次基线录制完成（可在下方回听）'
+        + (res && res.replaced_synced ? '，已替换同步副本' : ''));
     } else {
-      toast(res && res.replaced_synced ? '已保存录音（替换了后台同步的副本）' : '已保存 wav 与 text 映射，进入下一条');
+      toast(res && res.replaced_synced
+        ? '已保存录音（替换了同步副本），可在下方回听上一条'
+        : '已保存录音，可在下方回听上一条');
     }
     return true;
   } catch (err) {
@@ -931,7 +990,7 @@ $('nextBtn').addEventListener('click', () => {
 });
 $('restartBtn').addEventListener('click', () => { state.index = 0; render(); });
 
-// DEF-025：预热流在页面离开时释放，避免麦克风指示灯常亮
-window.addEventListener('pagehide', cleanupAudio);
+// DEF-025：预热流在页面离开时释放，避免麦克风指示灯常亮；V3.18：同时释放上一条试听 URL
+window.addEventListener('pagehide', () => { cleanupAudio(); clearLastSaved(); });
 
 init();
