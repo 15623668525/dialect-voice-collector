@@ -96,6 +96,7 @@
     .sessions-table th:nth-child(3) { width: 132px; }
     .sessions-table th:nth-child(4) { width: 124px; }
     .sessions-table th:nth-child(5) { width: 98px; }
+    .sessions-table th:nth-child(6) { width: 72px; }
     .sessions-table td { vertical-align: middle; }
     .sessions-table td:nth-child(1), .sessions-table td:nth-child(4) { white-space: nowrap; }
     .sessions-table td:nth-child(2) { white-space: nowrap; }
@@ -143,6 +144,9 @@
     .trash-card .trash-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; }
     .trash-card .trash-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
     .trash-card .trash-actions .btn { flex: 1 1 auto; }
+    .trash-card .tag.session-tag { color: #6c3fb5; background: #f0e9fb; }
+    .trash-card .tag.corpus-tag { color: #2b6cb0; background: #e8f1fb; }
+    .trash-card.session-trash-card { border-color: #cbb8ea; }
     .empty-grid { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: 10px; padding: 24px; text-align: center; color: var(--muted); }
 
     /* 操作日志 */
@@ -375,8 +379,8 @@
           <div class="stats" id="sessionsStats"></div>
           <div class="table-wrap">
             <table class="sessions-table">
-              <thead><tr><th>会话 ID</th><th>姓名 / 语种</th><th>语料基线</th><th>进度</th><th>最近活动</th></tr></thead>
-              <tbody id="sessionsTbody"><tr class="empty-row"><td class="empty-cell" colspan="5">点击「加载会话」查看数据</td></tr></tbody>
+              <thead><tr><th>会话 ID</th><th>姓名 / 语种</th><th>语料基线</th><th>进度</th><th>最近活动</th><th>操作</th></tr></thead>
+              <tbody id="sessionsTbody"><tr class="empty-row"><td class="empty-cell" colspan="6">点击「加载会话」查看数据</td></tr></tbody>
             </table>
           </div>
           <p class="hint" id="sessionsMsg"></p>
@@ -389,10 +393,10 @@
           <a class="link-btn" href="/" title="返回采集首页">首页</a>
         </div>
         <section class="card">
-          <div class="card-head"><h2>回收站 · 已删除语料</h2><span class="tag" id="trashCount">— 条回收站</span></div>
+          <div class="card-head"><h2>回收站 · 语料与会话</h2><span class="tag" id="trashCount">— 条回收站</span></div>
           <div class="filter-row">
             <button class="btn primary" id="trashLoadBtn" type="button">加载回收站</button>
-            <span class="hint">从台账删除的语料会移入此处，wav 文件保留；可恢复到台账或彻底删除。</span>
+            <span class="hint">两类数据：单独语料（从台账删除）、整个会话（从会话维护删除）。wav 音频保留至彻底删除；会话可整体恢复。其它会话的同步副本不受本会话删除影响。</span>
           </div>
           <p class="hint" id="trashMsg"></p>
           <div class="trash-grid" id="trashList"></div>
@@ -655,13 +659,34 @@
       $('homeTrashCount').textContent = trashRows.length + ' 条回收站';
       const list = $('trashList');
       if (!trashRows.length) {
-        list.innerHTML = '<div class="empty-grid">回收站为空，删除的语料会显示在这里</div>';
+        list.innerHTML = '<div class="empty-grid">回收站为空，删除的语料或会话会显示在这里</div>';
         return;
       }
       list.innerHTML = trashRows.map((r) => {
         const time = r.deleted_at ? r.deleted_at.replace('T', ' ').slice(0, 19) : '—';
+        // FR-45：回收站两类数据 —— 整个会话 与 单独语料
+        if (r.trash_kind === 'session') {
+          const sess = r.session || {};
+          const who = [sess.name, sess.language].filter(Boolean).join(' · ') || '—';
+          const src = (r.source_session_ids || []);
+          return '<div class="trash-card session-trash-card">'
+            + '<div class="trash-head"><span class="tag session-tag">会话</span><span class="trash-id">' + esc(r.session_id || '—') + '</span></div>'
+            + '<div class="trash-text">' + esc(who) + '</div>'
+            + '<div class="trash-meta">'
+              + `<span>录音：${Number(r.record_count) || 0} 条</span>`
+              + `<span>跳过：${Number(r.skip_count) || 0} 条</span>`
+              + `<span>基线：${esc(sess.baseline_name || sess.baseline_id || '—')}</span>`
+              + (src.length ? `<span>同步来源：${src.map(esc).join('、')}</span>` : '')
+              + `<span>删除于：${esc(time)}</span>`
+            + '</div>'
+            + '<div class="trash-actions">'
+              + `<button class="btn tiny ghost trash-restore-btn" type="button" data-trash-id="${esc(r.trash_id || '')}">恢复会话</button>`
+              + `<button class="btn tiny warn trash-purge-btn" type="button" data-trash-id="${esc(r.trash_id || '')}">彻底删除会话</button>`
+            + '</div>'
+            + '</div>';
+        }
         const who = [r.name, r.language].filter(Boolean).join(' · ') || '—';
-        const typeTag = r.type === 'skip' ? '<span class="tag off">跳过</span>' : '';
+        const typeTag = r.type === 'skip' ? '<span class="tag off">跳过</span>' : '<span class="tag corpus-tag">语料</span>';
         return '<div class="trash-card">'
           + '<div class="trash-head"><span class="trash-id">' + esc(r.corpus_id || '—') + '</span>' + typeTag + '</div>'
           + '<div class="trash-text">' + esc(r.text || '') + '</div>'
@@ -694,9 +719,13 @@
     async function trashAction(action, trashId) {
       if (!trashId) return;
       const isPurge = action === 'purge';
+      const row = trashRows.find((r) => r.trash_id === trashId);
+      const isSession = !!row && row.trash_kind === 'session';
+      const noun = isSession ? '会话' : '语料';
       const ok = confirm(isPurge
-        ? '确认彻底删除该语料？\n\n该操作不可撤销：回收站记录将被移除，对应的 wav 音频文件会一并从服务器删除。'
-        : '确认恢复该语料到台账？\n\n语料将重新出现在录音台账列表中。');
+        ? `确认彻底删除该${noun}？\n\n该操作不可撤销：回收站记录将被移除，对应的 wav 音频文件会一并从服务器删除。`
+          + (isSession ? '\n其它会话从本会话同步的副本不受影响。' : '')
+        : `确认恢复该${noun}？\n\n${isSession ? '会话信息、全部台账与 wav 会整体回到原位置。' : '语料将重新出现在录音台账列表中。'}`);
       if (!ok) return;
       const msg = $('trashMsg');
       msg.textContent = '处理中…';
@@ -710,10 +739,11 @@
         const data = await res.json();
         if (!res.ok || data.ok === false) throw new Error(data.error || '操作失败');
         msg.textContent = isPurge
-          ? `已彻底删除，回收站剩余 ${data.total} 条` + (data.purged.wav_deleted ? '，wav 已移除' : '')
-          : `已恢复到台账，当前台账 ${data.total} 条，回收站剩余 ${data.trash_total} 条`;
+          ? `已彻底删除${noun}，回收站剩余 ${data.total} 条` + (data.purged.wav_deleted ? `，移除 ${data.purged.wav_deleted} 个 wav` : '')
+          : `已恢复${noun}${isSession && data.session_total !== undefined ? `，当前 ${data.session_total} 个会话` : ''}，台账 ${data.total} 条，回收站剩余 ${data.trash_total} 条`;
         await loadTrash();
         await load();
+        if (isSession) await loadSessions();
       } catch (err) {
         msg.textContent = '操作失败：' + err.message;
       }
@@ -1115,12 +1145,40 @@
           + (total ? `<span class="prog-pending">待录 ${s.pending}</span>` : '')
           + `<span class="prog-track"><i class="prog-fill" style="width:${total ? s.progress : 0}%"></i></span></td>`
           + `<td data-label="最近活动"><span class="cell-time">${esc(day || '—')}<span>${esc(clock || '')}</span></span></td>`
+          + `<td data-label="操作"><button class="btn tiny warn session-trash-btn" type="button" data-sid="${esc(s.id)}" data-label="${esc(s.name || '')}" data-count="${Number(s.recorded) || 0}">删除</button></td>`
           + '</tr>';
-      }).join('') : '<tr class="empty-row"><td class="empty-cell" colspan="5">没有匹配的会话</td></tr>';
+      }).join('') : '<tr class="empty-row"><td class="empty-cell" colspan="6">没有匹配的会话</td></tr>';
 
       $('sessionsMsg').textContent = list.length === rowsAll.length
         ? ''
         : `已按筛选显示 ${list.length} / ${rowsAll.length} 个会话`;
+    }
+
+    // FR-45 / V3.20：整个会话移入回收站（含台账与 wav 目录），同步到其它会话的副本不受影响
+    async function deleteSession(sid, label, count) {
+      if (!sid) return;
+      const ok = confirm(`确认删除会话 ${sid}（${label || '未命名'}，${count || 0} 条录音）？\n\n`
+        + '该会话的全部台账、会话信息与 wav 音频会整体移入回收站，可在回收站恢复。\n'
+        + '其它会话从本会话同步的副本保存在各自目录中，不会受影响。');
+      if (!ok) return;
+      const msg = $('sessionsMsg');
+      msg.textContent = '删除中…';
+      try {
+        const res = await fetch('/api/sessions/' + encodeURIComponent(sid) + '/trash', {
+          method: 'POST', headers: headers(),
+        });
+        if (expired(res)) return;
+        const data = await res.json();
+        if (!res.ok || data.ok === false) throw new Error(data.error || '删除失败');
+        msg.textContent = `已删除会话 ${sid}：${data.record_count} 条录音 / ${data.skip_count || 0} 条跳过进入回收站`
+          + (data.source_session_ids && data.source_session_ids.length ? `；本会话来自 ${data.source_session_ids.join('、')} 的同步副本已一并移出` : '')
+          + '；其它会话数据未改动。';
+        await loadSessions();
+        await load();
+        await loadTrash();
+      } catch (err) {
+        msg.textContent = '删除失败：' + err.message;
+      }
     }
 
     async function loadSessions() {
@@ -1282,6 +1340,10 @@
       if (moreBtn) { toggleMore(moreBtn); return; }
       const delBtn = e.target.closest('.del-btn');
       if (delBtn) deleteLedgerRow(Number(delBtn.dataset.line), delBtn.dataset.label || '');
+    });
+    $('sessionsTbody').addEventListener('click', (e) => {
+      const del = e.target.closest('.session-trash-btn');
+      if (del) deleteSession(del.dataset.sid, del.dataset.label || '', Number(del.dataset.count) || 0);
     });
     $('trashLoadBtn').addEventListener('click', loadTrash);
     $('trashList').addEventListener('click', (e) => {

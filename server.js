@@ -702,6 +702,8 @@ function moveToTrash(lineNo) {
 // 从回收站恢复到台账（wav 保留，直接追加回台账），并记录操作日志
 function restoreFromTrash(trashId) {
   const entries = readJsonLines(FILES.trash);
+  const hit = entries.find((e) => e.item.trash_id === trashId);
+  if (hit && hit.item.trash_kind === 'session') return restoreSession(trashId);
   const idx = entries.findIndex((e) => e.item.trash_id === trashId);
   if (idx < 0) return null;
   const target = entries[idx];
@@ -723,6 +725,8 @@ function restoreFromTrash(trashId) {
 // 从回收站彻底删除（移除记录 + 删除 wav），并记录操作日志
 function purgeFromTrash(trashId) {
   const entries = readJsonLines(FILES.trash);
+  const hit = entries.find((e) => e.item.trash_id === trashId);
+  if (hit && hit.item.trash_kind === 'session') return purgeSession(trashId);
   const idx = entries.findIndex((e) => e.item.trash_id === trashId);
   if (idx < 0) return null;
   const target = entries[idx];
@@ -744,6 +748,154 @@ function purgeFromTrash(trashId) {
     detail: `彻底删除语料 ${item.corpus_id || ''}${wavDeleted ? '，wav 已移除' : ''}`,
   }));
   return { backup, item, wav_deleted: wavDeleted, total: kept.length };
+}
+
+/* ---------- 会话级回收站（FR-45 / V3.20） ----------
+ * 删除一个会话 = 该会话全部台账行 + session 对象 + wav 目录整体移入回收站。
+ * 安全边界：只按 session_id 过滤台账、只搬 recordings/<session_id>/ 目录。
+ * 同步到其它会话的副本在各自会话目录下（applySyncPlan 用 copyFileSync 生成独立文件），
+ * 因此本会话的删除/恢复/彻底删除都不会影响其它会话的数据或 wav。
+ */
+function countWavFiles(dir) {
+  if (!fs.existsSync(dir)) return 0;
+  let n = 0;
+  for (const name of fs.readdirSync(dir)) {
+    const full = path.join(dir, name);
+    let st;
+    try { st = fs.statSync(full); } catch (_) { continue; }
+    if (st.isDirectory()) n += countWavFiles(full);
+    else if (/\.wav$/i.test(name)) n++;
+  }
+  return n;
+}
+
+function sessionToTrash(sessionId) {
+  const sessions = readSessions();
+  const session = sessions[sessionId];
+  if (!session) return null;
+  const entries = readLedgerEntries();
+  const own = entries.filter((e) => e.item.session_id === sessionId);
+  const keptLines = entries.filter((e) => e.item.session_id !== sessionId).map((e) => e.line);
+  const backup = backupFile(FILES.ledger);
+  rewriteJsonLines(FILES.ledger, keptLines);
+
+  const sessionBackup = backupFile(FILES.sessions);
+  delete sessions[sessionId];
+  writeSessions(sessions);
+
+  // wav 目录整体搬到回收站专用目录；失败则保留原处，仍记录 wav_files 供彻底删除兜底
+  const trashId = newId('T');
+  const srcDir = path.join(DIRS.recordings, sessionId);
+  const dstDir = path.join(DIRS.recordings, '.trash', trashId);
+  if (fs.existsSync(srcDir)) {
+    try {
+      fs.mkdirSync(path.dirname(dstDir), { recursive: true });
+      fs.renameSync(srcDir, dstDir);
+    } catch (err) {
+      console.error('[SESSION_TRASH] wav 目录移动失败，保留原处:', err.message);
+    }
+  }
+  const rows = own.map((e) => e.item);
+  const trashed = {
+    type: 'session',
+    trash_kind: 'session',
+    trash_id: trashId,
+    deleted_at: nowIso(),
+    session_id: sessionId,
+    session: session,
+    rows: rows,
+    record_count: rows.filter((r) => r.type === 'record').length,
+    skip_count: rows.filter((r) => r.type === 'skip').length,
+    wav_dir_trash: fs.existsSync(dstDir) ? path.join('recordings', '.trash', trashId).replace(/\\/g, '/') : '',
+    wav_files: rows.filter((r) => r.type === 'record' && r.wav_file).map((r) => r.wav_file),
+    source_session_ids: [...new Set(rows.filter((r) => r.synced_from && r.synced_from.session_id)
+      .map((r) => r.synced_from.session_id).filter((id) => id !== sessionId))],
+  };
+  appendJsonLine(FILES.trash, trashed);
+  appendOpLog('delete', {
+    type: 'session', session_id: sessionId, name: session.name, language: session.language,
+    corpus_count: trashed.record_count,
+    detail: `整个会话移入回收站（台账 ${rows.length} 条 / 录音 ${trashed.record_count} 条 / wav ${trashed.record_count} 个）`,
+  });
+  console.log('[SESSION_TRASH]', sessionId, 'rows', rows.length, 'trash', trashId);
+  return {
+    backup, session_backup: sessionBackup, trashed,
+    ledger_total: keptLines.length, session_total: Object.keys(sessions).length,
+  };
+}
+
+function restoreSession(trashId) {
+  const entries = readJsonLines(FILES.trash);
+  const idx = entries.findIndex((e) => e.item.trash_id === trashId && e.item.trash_kind === 'session');
+  if (idx < 0) return null;
+  const item = entries[idx].item;
+  const sessions = readSessions();
+  if (sessions[item.session_id]) return { conflict: item.session_id };
+
+  const backup = backupFile(FILES.trash);
+  const kept = entries.filter((_, i) => i !== idx).map((e) => e.line);
+  rewriteJsonLines(FILES.trash, kept);
+
+  const sessionBackup = backupFile(FILES.sessions);
+  sessions[item.session_id] = item.session;
+  writeSessions(sessions);
+
+  const ledgerBackup = backupFile(FILES.ledger);
+  for (const row of (item.rows || [])) appendLedger(row);
+
+  // wav 从 .trash 目录移回会话目录；目标已存在同名文件时不覆盖旧文件（recordId 唯一，正常不会撞名）
+  const trashDir = item.wav_dir_trash ? resolveWav(item.wav_dir_trash) : '';
+  const targetDir = path.join(DIRS.recordings, item.session_id);
+  if (trashDir && fs.existsSync(trashDir) && path.basename(path.dirname(trashDir)) === '.trash') {
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const name of fs.readdirSync(trashDir)) {
+      const to = path.join(targetDir, name);
+      if (!fs.existsSync(to)) fs.renameSync(path.join(trashDir, name), to);
+    }
+    try { fs.rmdirSync(trashDir); } catch (_) { /* 非空则保留，避免丢文件 */ }
+  }
+  appendOpLog('restore', {
+    type: 'session', session_id: item.session_id, name: (item.session || {}).name,
+    language: (item.session || {}).language, corpus_count: item.record_count || 0,
+    detail: `从回收站恢复会话 ${item.session_id}（录音 ${item.record_count || 0} 条）`,
+  });
+  console.log('[SESSION_RESTORE]', item.session_id, 'rows', (item.rows || []).length);
+  return {
+    item, backup, session_backup: sessionBackup, ledger_backup: ledgerBackup,
+    total: readLedgerEntries().length, trash_total: kept.length, session_total: Object.keys(sessions).length,
+  };
+}
+
+function purgeSession(trashId) {
+  const entries = readJsonLines(FILES.trash);
+  const idx = entries.findIndex((e) => e.item.trash_id === trashId && e.item.trash_kind === 'session');
+  if (idx < 0) return null;
+  const item = entries[idx].item;
+  const backup = backupFile(FILES.trash);
+  const kept = entries.filter((_, i) => i !== idx).map((e) => e.line);
+  rewriteJsonLines(FILES.trash, kept);
+
+  let wavDeleted = 0;
+  // 只删本回收站条目的 .trash 子目录，绝不触碰其它会话目录
+  const trashDir = item.wav_dir_trash ? resolveWav(item.wav_dir_trash) : '';
+  if (trashDir && path.basename(path.dirname(trashDir)) === '.trash' && fs.existsSync(trashDir)) {
+    wavDeleted = countWavFiles(trashDir);
+    fs.rmSync(trashDir, { recursive: true, force: true });
+  } else {
+    // 兜底：按 wav_files 逐个删，严格限定在本会话目录内
+    const prefix = path.join(DIRS.recordings, item.session_id) + path.sep;
+    for (const rel of (item.wav_files || [])) {
+      const full = resolveWav(rel);
+      if (full.startsWith(prefix) && fs.existsSync(full)) { fs.unlinkSync(full); wavDeleted++; }
+    }
+  }
+  appendOpLog('purge', {
+    type: 'session', session_id: item.session_id, name: (item.session || {}).name,
+    language: (item.session || {}).language, corpus_count: item.record_count || 0,
+    detail: `彻底删除会话 ${item.session_id}，wav 移除 ${wavDeleted} 个（其它会话同步副本不受影响）`,
+  });
+  console.log('[SESSION_PURGE]', item.session_id, 'wav', wavDeleted);
+  return { item, backup, wav_deleted: wavDeleted, total: kept.length };
 }
 
 function appendLedger(entry) {
@@ -1334,6 +1486,22 @@ const handler = async (req, res) => {
       return send(res, 201, { ok: true, reused: false, session: created });
     }
 
+    // 整个会话移入回收站：台账行 + session 对象 + wav 目录（FR-45 / V3.20）
+    // 只按 session_id 过滤，其它会话从本会话同步的副本在各自目录，不受影响
+    m = p.match(/^\/api\/sessions\/([A-Za-z0-9_-]+)\/trash$/);
+    if (req.method === 'POST' && m) {
+      if (!checkAdmin(req, res)) return;
+      const result = sessionToTrash(m[1]);
+      if (!result) return jsonError(res, 404, '会话不存在');
+      return send(res, 200, {
+        ok: true, session_id: m[1], trash_id: result.trashed.trash_id,
+        record_count: result.trashed.record_count, skip_count: result.trashed.skip_count,
+        source_session_ids: result.trashed.source_session_ids,
+        ledger_total: result.ledger_total, session_total: result.session_total,
+        backup: result.backup, session_backup: result.session_backup,
+      });
+    }
+
     // 同步预检（只读）：本次进入会话能复用多少条已录语料、预计耗时（前端倒计时用）
     m = p.match(/^\/api\/sessions\/([A-Za-z0-9_-]+)\/sync-preview$/);
     if (req.method === 'GET' && m) {
@@ -1563,11 +1731,14 @@ const handler = async (req, res) => {
       const body = await readJsonBody(req);
       const result = restoreFromTrash(String(body.trash_id || ''));
       if (!result) return jsonError(res, 400, '回收站记录不存在');
-      console.log('[TRASH_RESTORE]', result.item.corpus_id || '', body.trash_id);
+      if (result.conflict) return jsonError(res, 409, `会话 ID ${result.conflict} 已被新会话占用，无法恢复`);
+      console.log('[TRASH_RESTORE]', result.item.trash_kind === 'session' ? result.item.session_id : result.item.corpus_id || '', body.trash_id);
       return send(res, 200, {
         ok: true, trash_id: body.trash_id, total: result.total, trash_total: result.trash_total,
+        session_total: result.session_total,
         restored: {
-          type: result.item.type, record_id: result.item.record_id || '',
+          type: result.item.trash_kind === 'session' ? 'session' : (result.item.type || ''),
+          session_id: result.item.session_id || '', record_id: result.item.record_id || '',
           corpus_id: result.item.corpus_id || '', wav_file: result.item.wav_file || '',
         },
         backup: result.backup,
@@ -1580,11 +1751,12 @@ const handler = async (req, res) => {
       const body = await readJsonBody(req);
       const result = purgeFromTrash(String(body.trash_id || ''));
       if (!result) return jsonError(res, 400, '回收站记录不存在');
-      console.log('[TRASH_PURGE]', result.item.corpus_id || '', body.trash_id);
+      console.log('[TRASH_PURGE]', result.item.trash_kind === 'session' ? result.item.session_id : result.item.corpus_id || '', body.trash_id);
       return send(res, 200, {
         ok: true, trash_id: body.trash_id, total: result.total,
         purged: {
-          type: result.item.type, record_id: result.item.record_id || '',
+          type: result.item.trash_kind === 'session' ? 'session' : (result.item.type || ''),
+          session_id: result.item.session_id || '', record_id: result.item.record_id || '',
           corpus_id: result.item.corpus_id || '', wav_file: result.item.wav_file || '',
           wav_deleted: result.wav_deleted,
         },
